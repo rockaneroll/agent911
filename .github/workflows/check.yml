@@ -18,4 +18,5 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
       - run: npm ci --ignore-scripts
+      - run: node_modules/.bin/playwright install chromium --only-shell
       - run: npm run check
