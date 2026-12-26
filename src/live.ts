@@ -1,3 +1,4 @@
+import { Hotline } from "./inbound.ts";
 import { voiceBrain } from "./brain.ts";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -5,12 +6,12 @@ import { Ledger } from "./ledger.ts";
 import { createRelay } from "./relay.ts";
 
 type Settings = Record<string, string | undefined>;
-export function configure(env: Settings) {
+function shared(env: Settings) {
 	const {
 		TWILIO_ACCOUNT_SID: account,
 		TWILIO_AUTH_TOKEN: token,
 		TWILIO_PHONE_NUMBER: from,
-		OWNER_PHONE_NUMBER: to,
+
 		PUBLIC_WSS_URL: wss,
 		VOICE_PASSPHRASE: phrase,
 	} = env;
@@ -19,16 +20,12 @@ export function configure(env: Settings) {
 	const domain =
 		/^wss:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\/relay$/;
 	if (
-		env.ALLOW_PAID_CALL !== "yes" ||
 		!account ||
 		!/^AC[\da-f]{32}$/i.test(account) ||
 		!token ||
 		!/^\w{32}$/.test(token) ||
 		!from ||
 		!number.test(from) ||
-		!to ||
-		!number.test(to) ||
-		from === to ||
 		!wss ||
 		wss.length > 270 ||
 		!domain.test(wss) ||
@@ -43,7 +40,34 @@ export function configure(env: Settings) {
 		Number(port) > 65535
 	)
 		throw Error("Invalid live configuration or missing call authorization");
-	return { account, token, from, to, wss, phrase, port: Number(port) };
+	return { account, token, from, wss, phrase, port: Number(port) };
+}
+
+export function configure(env: Settings) {
+	const config = shared(env);
+	const to = env.OWNER_PHONE_NUMBER;
+	if (
+		(env.LIVE_MODE ?? "outbound_single") !== "outbound_single" ||
+		env.ALLOW_PAID_CALL !== "yes" ||
+		!to ||
+		!/^\+[1-9]\d{7,14}$/.test(to) ||
+		to === config.from
+	)
+		throw Error("Invalid outbound configuration");
+	return { ...config, to };
+}
+
+export function inbound(env: Settings) {
+	const { account, token, wss, phrase, from, port } = shared(env);
+	if (env.LIVE_MODE !== "inbound_demo" || env.ALLOW_LIVE_INBOUND !== "yes")
+		throw Error("Invalid inbound configuration");
+	const hotline = new Hotline(phrase, from);
+	const server = createRelay({
+		live: { account, token, wss, hotline, callSid: () => undefined },
+		brain: voiceBrain(env),
+		resolve: () => undefined,
+	});
+	return { server, port };
 }
 
 // A single outbound call is explicitly tied to one pre-screened charge.
@@ -121,6 +145,12 @@ export function prepare(env: Settings, scene: string) {
 }
 
 async function run() {
+	if (process.env.LIVE_MODE === "inbound_demo") {
+		const { server, port } = inbound(process.env);
+		server.listen(port, "127.0.0.1");
+		await once(server, "listening");
+		return;
+	}
 	const session = prepare(process.env, process.argv[2]);
 	const { server, port } = session;
 	server.listen(port, "127.0.0.1");

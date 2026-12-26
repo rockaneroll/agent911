@@ -1,3 +1,4 @@
+import type { Hotline } from "./inbound.ts";
 import type { VoiceBrain } from "./brain.ts";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import {
@@ -13,6 +14,7 @@ export interface Live {
 	account: string;
 	wss: string;
 	callSid: () => string | undefined;
+	hotline?: Hotline;
 }
 interface Options {
 	brain?: VoiceBrain;
@@ -37,8 +39,11 @@ function valid(
 		provided.length === expected.length && timingSafeEqual(provided, expected)
 	);
 }
-function twiml(wss: string, grant: string) {
-	return `<Response><Connect><ConversationRelay url="${wss}" language="en-US" ttsProvider="Google" voice="en-US-Chirp3-HD-Aoede" turnDetection="true" interruptible="any" preemptible="true" dtmfDetection="true" reportInputDuringAgentSpeech="any"><Parameter name="grant" value="${grant}"/></ConversationRelay></Connect></Response>`;
+function twiml(wss: string, grant: string, receipt?: string) {
+	const parameter = receipt
+		? `<Parameter name="receipt" value="${receipt}"/>`
+		: "";
+	return `<Response><Connect><ConversationRelay url="${wss}" language="en-US" ttsProvider="Google" voice="en-US-Chirp3-HD-Aoede" turnDetection="true" interruptible="any" preemptible="true" dtmfDetection="true" reportInputDuringAgentSpeech="any"><Parameter name="grant" value="${grant}"/>${parameter}</ConversationRelay></Connect></Response>`;
 }
 // A single-call listener has no trusted proxy headers or client identities.
 function budget() {
@@ -60,6 +65,7 @@ export function createRelay({ live, resolve, page, brain }: Options) {
 	const socketBudget = budget();
 	const server = createServer(async (req, res) => {
 		if (req.method !== "POST" || req.url !== "/voice") {
+			if (live?.hotline) return live.hotline.read(req, res);
 			if (page && !live) return page(req, res);
 			return res.writeHead(404).end();
 		}
@@ -80,18 +86,26 @@ export function createRelay({ live, resolve, page, brain }: Options) {
 				) ||
 					new Set(body.keys()).size !== body.size ||
 					!valid(req, live, new URL("/voice", https).href, body) ||
-					body.get("AccountSid") !== live.account ||
-					!live.callSid() ||
-					body.get("CallSid") !== live.callSid())
+					body.get("AccountSid") !== live.account)
 			)
 				return res.writeHead(403).end();
-			grant ??= randomUUID();
+			let reply: string;
+			if (live?.hotline) {
+				const session = live.hotline.reserve(body);
+				if (typeof session === "number") return res.writeHead(session).end();
+				reply = twiml(wss, session.grant, session.receipt);
+			} else {
+				if (live && (!live.callSid() || body.get("CallSid") !== live.callSid()))
+					return res.writeHead(403).end();
+				grant ??= randomUUID();
+				reply = twiml(wss, grant);
+			}
 			res
 				.writeHead(200, {
 					"Content-Type": "application/xml",
 					"Cache-Control": "no-store",
 				})
-				.end(twiml(wss, grant));
+				.end(reply);
 		} catch {
 			res.writeHead(400).end();
 		}
@@ -124,6 +138,7 @@ export function createRelay({ live, resolve, page, brain }: Options) {
 			conversation(
 				ws,
 				(frame) => {
+					if (live?.hotline) return live.hotline.bind(frame);
 					if (live) {
 						if (
 							!grant ||
