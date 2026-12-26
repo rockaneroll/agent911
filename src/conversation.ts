@@ -7,6 +7,11 @@ export interface Target {
 	ledger: Ledger;
 	id: string;
 }
+export interface Menu {
+	receipt: string;
+	select: (frame: Input) => Target | undefined;
+	close: () => void;
+}
 export interface Input {
 	type: string;
 	customParameters?: { grant?: string };
@@ -18,11 +23,12 @@ export interface Input {
 
 export function conversation(
 	ws: WebSocket,
-	resolve: (input: Input) => Target | undefined,
+	resolve: (input: Input) => Target | Menu | undefined,
 	simulation: boolean,
 	brain: VoiceBrain = voiceBrain(),
 ) {
 	let target: Target | undefined;
+	let menu: Menu | undefined;
 	let confirming = false;
 	let previous: Topic | undefined;
 	let speaking: AbortController | undefined;
@@ -45,7 +51,7 @@ export function conversation(
 			emit({ type: "state", hold, publicKey: ledger.publicKey, confirming });
 		if (hold.settlement !== "HELD") {
 			clearTimeout(timeout);
-			timeout = setTimeout(stop, simulation ? 1000 : 12000);
+			timeout = setTimeout(stop, simulation ? 1000 : menu ? 24000 : 12000);
 		}
 	}
 	function send(token: string, last: boolean) {
@@ -63,6 +69,7 @@ export function conversation(
 		if (rest) speech = setTimeout(() => send(rest, true), 180);
 	}
 	function stop() {
+		menu?.close();
 		speaking?.abort();
 		clearTimeout(timeout);
 		clearTimeout(speech);
@@ -80,30 +87,55 @@ export function conversation(
 		}
 		ws.close();
 	}
+	function begin(resolved: Target) {
+		if (resolved.ledger.get(resolved.id).status !== "PENDING_HOLD")
+			return stop();
+		target = resolved;
+		const { ledger, id } = target;
+		const { charge, deadline } = ledger.call(id);
+		clearTimeout(timeout);
+		timeout = setTimeout(stop, Math.max(0, deadline - Date.now()));
+		emit({
+			type: "config",
+			session: { dtmfDetection: true, interruptible: "any" },
+		});
+		state();
+		say(
+			`Holding ${dollars(charge.cents)} at ${charge.merchant}. `,
+			`${charge.mandate ? charge.mandate.agent + " exceeded its " + dollars(charge.mandate.limit) + " limit." : charge.history} Say freeze or press 1 to block, or say approve to verify.`,
+		);
+	}
+	function choices() {
+		say(
+			"Welcome to Agent911. Choose a simulation. ",
+			"Say or press one for card fraud, two for a renewal, or three for Agent Pay.",
+		);
+	}
 	async function receive(frame: Input) {
 		if (frame.type === "setup") {
-			if (target) return;
+			if (target || menu) return;
 			const resolved = resolve(frame);
+			if (!resolved) return stop();
+			if ("select" in resolved) {
+				menu = resolved;
+				clearTimeout(timeout);
+				timeout = setTimeout(stop, 30000);
+				choices();
+				return;
+			}
+			return begin(resolved);
+		}
+		if (menu && !target && frame.type !== "error") {
+			if (frame.type === "interrupt") return cancel();
 			if (
-				!resolved ||
-				resolved.ledger.get(resolved.id).status !== "PENDING_HOLD"
+				frame.type !== "dtmf" &&
+				(frame.type !== "prompt" || frame.last !== true)
 			)
-				return stop();
-			target = resolved;
-			const { ledger, id } = target;
-			const { charge, deadline } = ledger.call(id);
-			clearTimeout(timeout);
-			timeout = setTimeout(stop, Math.max(0, deadline - Date.now()));
-			emit({
-				type: "config",
-				session: { dtmfDetection: true, interruptible: "any" },
-			});
-			state();
-			say(
-				`Holding ${dollars(charge.cents)} at ${charge.merchant}. `,
-				`${charge.mandate ? charge.mandate.agent + " exceeded its " + dollars(charge.mandate.limit) + " limit." : charge.history} Say freeze or press 1 to block, or say approve to verify.`,
-			);
-			return;
+				return;
+			cancel();
+			const selected = menu.select(frame);
+			if (!selected) return choices();
+			return begin(selected);
 		}
 		if (!target || frame.type === "error") return stop();
 		const { ledger, id } = target;
@@ -157,7 +189,14 @@ export function conversation(
 		const result = ledger.get(id);
 		if (result.packet) {
 			confirming = false;
-			say(result.packet.data.summary);
+			const code = menu?.receipt
+				.match(/.{3}/g)
+				?.map((group) => group.split("").join(" "))
+				.join(", ");
+			say(
+				result.packet.data.summary +
+					(code ? " Your private receipt code is " + code + "." : ""),
+			);
 		}
 		state();
 	}
