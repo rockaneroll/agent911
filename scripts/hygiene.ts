@@ -1,0 +1,64 @@
+import { execFileSync } from "node:child_process";
+import { lstatSync, readFileSync } from "node:fs";
+
+const prohibited =
+	/(^|\/)(\.en[v].*|engineer[i]ng\.md|agen[t]s?\.md|handoff.*|state\.json.*|dist|coverage|node_modules|.*\.(key|p12|pem|log))(\/|$)/i;
+const privateText =
+	/[\p{Script=Han}]|\/(?:Use[r]s|ho[m]e)\/|[A-Z]:\\Users\\|(?:gh[pousr]_|github_pat_)[\w]{20,}|(?:sk-|AKIA)[\w-]{16,}|BEGIN (?:\w+ )?PRIVATE KE[Y]|(?:token|secret|password)\s*[:=]\s*['"][\w+/=-]{20,}|\b(?:co-authored-b[y]|generated b[y]|copilo[t]|code[x]|chatgp[t]|claud[e]|open[a]i)\b|\[bo[t]\]/iu;
+
+export function violation(path: string, content: string) {
+	return (
+		content.includes("\0") ||
+		prohibited.test(path) ||
+		privateText.test(path) ||
+		privateText.test(content)
+	);
+}
+function git(...args: string[]) {
+	return execFileSync("git", args, {
+		encoding: "utf8",
+		maxBuffer: 16 * 1024 * 1024,
+	});
+}
+function check(path: string, getText: () => string) {
+	if (violation(path, "") || violation(path, getText()))
+		throw Error("Remove restricted file or text from " + path);
+}
+export function readEntry(entry: string) {
+	const separator = entry.indexOf("\t");
+	if (separator < 0) throw Error("Invalid tree entry");
+	return { meta: entry.slice(0, separator), file: entry.slice(separator + 1) };
+}
+if (import.meta.main) {
+	for (const file of git(
+		"ls-files",
+		"--cached",
+		"--others",
+		"--exclude-standard",
+		"-z",
+	)
+		.split("\0")
+		.filter(Boolean)) {
+		check(file, () => {
+			if (!lstatSync(file).isFile()) throw Error("Expected a regular file");
+			return readFileSync(file, "utf8");
+		});
+	}
+	check("commit metadata", () => git("log", "--all", "--format=%an %ae %B"));
+	const seen = new Set<string>();
+	for (const revision of git("rev-list", "--all")
+		.trim()
+		.split("\n")
+		.filter(Boolean)) {
+		for (const entry of git("ls-tree", "-rz", revision)
+			.split("\0")
+			.filter(Boolean)) {
+			if (seen.has(entry)) continue;
+			seen.add(entry);
+			const { meta, file } = readEntry(entry);
+			if (!/^100\d+ blob /.test(meta))
+				throw Error("Unexpected repository entry");
+			check(file, () => git("cat-file", "blob", meta.split(" ")[2]));
+		}
+	}
+}
