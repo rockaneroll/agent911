@@ -14,7 +14,8 @@
     "build": "tsc --project tsconfig.build.json",
     "hygiene:check": "node scripts/hygiene.ts",
     "check": "npm run typecheck && npm run lint && npm run build && npm test && npm run hygiene:check",
-    "start": "npm run build && node dist/src/simulator.js"
+    "start": "npm run build && node dist/src/simulator.js",
+    "live": "npm run build && node dist/src/live.js"
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.15",
