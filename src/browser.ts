@@ -20,6 +20,17 @@ let socket: WebSocket | undefined;
 let active = false;
 let spoken = false;
 let confirming = false;
+let started: number | undefined;
+function elapsed(start: number) {
+	const ms = performance.now() - start;
+	return ms < 0.1 ? "<0.1 ms" : ms.toFixed(1) + " ms";
+}
+function resetTiming() {
+	started = undefined;
+	el("#latency").textContent = "— ms";
+	el("#interruptTime").textContent = "— ms";
+}
+for (let i = 0; i < 120; i++) el(".grille").append(document.createElement("i"));
 let ticker: number | undefined;
 let recognition: Recognizer | undefined;
 
@@ -35,9 +46,9 @@ for (let i = 0; i < 126; i++) {
 	bar.setAttribute("x", String(4 + i * 4.73));
 	bar.setAttribute("width", "2.9");
 	bar.setAttribute("height", String(height));
-	bar.setAttribute("rx", "1.45");
+	bar.setAttribute("rx", "0.5");
 	bar.setAttribute("y", String(41 - height / 2));
-	bar.setAttribute("color", `hsl(${192 + Math.abs(x - 0.44) * 108},95%,70%)`);
+
 	wave?.append(bar);
 }
 function clock() {
@@ -60,37 +71,87 @@ function money(cents: number) {
 	});
 }
 function inspect(c: Charge, hold?: Hold) {
-	const source = c.mandate
-		? `${c.mandate.agent} · AP2 / x402`
-		: c.card
-			? `Card •••• ${c.card}`
-			: "Annual subscription";
+	const m = c.mandate;
 	el("#amount").textContent = money(c.cents);
 	el("#merchant").textContent = c.merchant;
-	el("#source").textContent = source;
-	el("#field").textContent = c.mandate
-		? "Mandate ceiling"
+	el("#source").textContent = m
+		? m.agent + " / " + m.id
 		: c.card
-			? "Usual spend"
-			: "Billing history";
-	el("#detail").textContent = c.mandate
-		? money(c.mandate.limit)
+			? "Card ••" + c.card
+			: "Annual";
+	el("#field").textContent = m ? "Limit" : c.card ? "Typical" : "Trial";
+	el("#detail").textContent = m
+		? money(m.limit)
 		: c.card
-			? "Under $80.00"
-			: "Free trial only";
+			? "Under $80"
+			: "14 days";
+	el("#metric").textContent = m
+		? "Over limit"
+		: c.card
+			? "Prior visits"
+			: "Prior paid";
+	el("#delta").textContent = m
+		? "+" + money(c.cents - m.limit)
+		: c.card
+			? "None"
+			: "$0.00";
 	el("#settlement").textContent = hold
-		? { HELD: "Pending", RELEASED: "Released", ROLLED_BACK: "Rolled back" }[
-				hold.settlement
-			]
+		? {
+				HELD: "Pending settlement",
+				RELEASED: "Released",
+				ROLLED_BACK: "Rolled back",
+			}[hold.settlement]
 		: "Not started";
-	el("#reason").textContent = c.mandate
-		? "Mandate limit exceeded"
+	el("#question").textContent = m
+		? "Which agent?"
 		: c.card
-			? "Unusual card activity"
-			: "Trial converted to paid plan";
-	el("#explanation").textContent = c.mandate
-		? `${c.mandate.agent} attempted ${money(c.cents - c.mandate.limit)} above its signed limit after a prompt injection.`
-		: c.history;
+			? "Which card?"
+			: "Billing history?";
+	const stamp = el("#stamp");
+	const tripped = hold?.settlement === "ROLLED_BACK";
+	stamp.classList.toggle("emboss", !!tripped);
+	stamp.textContent = tripped
+		? m
+			? "Circuit tripped · Mandate revoked"
+			: c.card
+				? "Circuit tripped · Card blocked"
+				: "Circuit tripped · Renewal blocked"
+		: hold?.settlement === "RELEASED"
+			? "Voice-Signed Mandate issued"
+			: m
+				? "Prompt injection · Signed limit exceeded"
+				: c.card
+					? "Unusual spend · First purchase here"
+					: "Free trial · Annual renewal due";
+	el("#freeze").classList.toggle("tripped", !!tripped);
+	el("#freeze span").textContent = tripped ? "Frozen" : "Freeze";
+	el("#freeze small").textContent = tripped
+		? "Circuit tripped"
+		: "Trip breaker [1]";
+}
+async function verify(hold: Hold, publicKey: string) {
+	const packet = hold.packet;
+	if (!packet) return false;
+	const decode = (value: string) =>
+		Uint8Array.from(atob(value), (c) => c.charCodeAt(0));
+	const der = publicKey.replace(/-----[^-]+-----|\s/g, "");
+	const key = await crypto.subtle.importKey(
+		"spki",
+		decode(der),
+		"Ed25519",
+		false,
+		["verify"],
+	);
+	return (
+		packet.data.id === hold.id &&
+		packet.data.action === hold.status &&
+		crypto.subtle.verify(
+			"Ed25519",
+			key,
+			decode(packet.signature),
+			new TextEncoder().encode(JSON.stringify(packet.data)),
+		)
+	);
 }
 function log(title: string, detail: string, hold?: Hold, publicKey?: string) {
 	audit.querySelector(".empty")?.remove();
@@ -120,7 +181,16 @@ function log(title: string, detail: string, hold?: Hold, publicKey?: string) {
 			a.click();
 			setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 		};
-		event.append(download);
+		const check = document.createElement("button");
+		check.textContent = "Verify Ed25519 Signature";
+		check.onclick = async () => {
+			check.disabled = true;
+			const valid =
+				!!publicKey && (await verify(hold, publicKey).catch(() => false));
+			check.classList.toggle("verified", valid);
+			check.textContent = valid ? "Signature verified" : "Invalid signature";
+		};
+		event.append(check, download);
 	}
 	audit.prepend(event);
 	el("#count").textContent = String(audit.childElementCount);
@@ -128,24 +198,29 @@ function log(title: string, detail: string, hold?: Hold, publicKey?: string) {
 function controls(enabled: boolean) {
 	active = enabled;
 	for (const control of document.querySelectorAll<HTMLButtonElement>(
-		".voice button",
+		".voice button, .rack button",
 	))
 		control.disabled = !enabled;
 	input.disabled = !enabled;
 	for (const button of scenarios) button.disabled = enabled;
+	el("#guidance").textContent = enabled
+		? "Ask about the charge or freeze it."
+		: "Select a scenario to start a call.";
+}
+function flat() {
+	wave?.classList.remove("speaking");
+	el("#speaking").textContent = active ? "Listening" : "";
 }
 function silence() {
 	clearTimeout(ticker);
-	wave?.classList.remove("speaking");
+	flat();
 	window.speechSynthesis?.cancel();
 }
 function speak(token: string) {
+	el("#speaking").textContent = "Speaking";
 	wave?.classList.add("speaking");
 	clearTimeout(ticker);
-	ticker = window.setTimeout(
-		() => wave?.classList.remove("speaking"),
-		Math.min(12000, token.length * 55),
-	);
+	ticker = window.setTimeout(flat, Math.min(12000, token.length * 55));
 	if (!spoken) return;
 	const voice = window.speechSynthesis
 		?.getVoices()
@@ -172,7 +247,12 @@ function reset() {
 	silence();
 	stopMic();
 	controls(false);
-	for (const b of scenarios) b.classList.remove("active");
+	resetTiming();
+	flat();
+	for (const b of scenarios) {
+		b.classList.remove("active");
+		b.setAttribute("aria-pressed", "false");
+	}
 	input.value = "";
 	notice.textContent = "";
 	confirming = false;
@@ -191,6 +271,7 @@ function reset() {
 }
 function start(scene: Scene) {
 	if (active) return;
+	resetTiming();
 	stopMic();
 	silence();
 	notice.textContent = "";
@@ -198,11 +279,13 @@ function start(scene: Scene) {
 	input.value = "";
 	for (const b of scenarios) {
 		b.classList.toggle("active", b.dataset.scene === scene);
+		b.setAttribute("aria-pressed", String(b.dataset.scene === scene));
 		b.disabled = true;
 	}
 	badge("#call", "Connecting");
 	let done = false;
 	let connected = false;
+	let trustedKey: string | undefined;
 	let append = false;
 	const ws = new WebSocket(`ws://${location.host}/relay?scene=${scene}`);
 	socket = ws;
@@ -213,6 +296,7 @@ function start(scene: Scene) {
 		stopMic();
 		controls(false);
 		el("#hint").hidden = true;
+		flat();
 		badge("#call", "Call unavailable", "danger");
 		badge("#status", connected ? "Disconnected" : "Preview", "danger");
 		if (!connected) inspect(preview.charge);
@@ -242,6 +326,7 @@ function start(scene: Scene) {
 		el("#hint b").textContent = preview.phrase;
 		if (hold.settlement === "HELD") {
 			if (!connected) {
+				trustedKey = message.publicKey;
 				log(
 					"Payment held",
 					`${hold.charge.merchant} · ${money(hold.charge.cents)} · Verification call started`,
@@ -252,11 +337,16 @@ function start(scene: Scene) {
 			controls(true);
 			badge("#status", "Pending hold", "warn");
 			badge("#call", "On call", "good");
-			el<HTMLButtonElement>("#approve").disabled = confirming;
+			for (const id of ["#approve", "#request", "#question"])
+				el<HTMLButtonElement>(id).disabled = confirming;
+			started = undefined;
 		} else if (hold.packet) {
 			done = true;
 			controls(false);
 			stopMic();
+			flat();
+			if (hold.status === "REVOKED_CIRCUIT_BREAKER" && started !== undefined)
+				el("#latency").textContent = elapsed(started);
 			const approved = hold.settlement === "RELEASED";
 			const expired = hold.status === "EXPIRED_FAIL_CLOSED";
 			badge(
@@ -266,18 +356,15 @@ function start(scene: Scene) {
 			);
 			badge("#call", "Call ended");
 			transcript.textContent = hold.packet.data.summary;
-			log(
-				hold.packet.data.reason,
-				hold.packet.data.summary,
-				hold,
-				message.publicKey,
-			);
+			log(hold.packet.data.reason, hold.packet.data.summary, hold, trustedKey);
 		}
 	};
 }
 function interrupt() {
 	if (!active) return;
+	const at = performance.now();
 	silence();
+	el("#interruptTime").textContent = elapsed(at);
 	socket?.send(JSON.stringify({ type: "interrupt" }));
 	transcript.textContent =
 		"Listening. Ask about the merchant, billing history or payment limit.";
@@ -285,6 +372,7 @@ function interrupt() {
 }
 function prompt(text: string) {
 	if (!active || !text.trim()) return;
+	started = performance.now();
 	silence();
 	notice.textContent = "";
 	input.value = "";
@@ -373,6 +461,13 @@ audio.onclick = () => {
 for (const button of scenarios)
 	button.onclick = () => start(button.dataset.scene as Scene);
 el("#reset").onclick = reset;
+el("#question").onclick = () => {
+	interrupt();
+	prompt(el("#question").textContent ?? "");
+};
+el("#fraud").onclick = () => prompt("Stop it, that's fraud!");
+el("#request").onclick = () => prompt("approve");
+el("#keypad").onclick = () => prompt("1");
 el("#freeze").onclick = () => prompt("freeze");
 el("#approve").onclick = () => prompt("approve");
 el("#interrupt").onclick = interrupt;
