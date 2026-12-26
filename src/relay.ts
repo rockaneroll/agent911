@@ -38,15 +38,31 @@ function valid(
 function twiml(wss: string, grant: string) {
 	return `<Response><Connect><ConversationRelay url="${wss}" language="en-US" ttsProvider="Google" voice="en-US-Chirp3-HD-Aoede" turnDetection="true" interruptible="any" preemptible="true" dtmfDetection="true" reportInputDuringAgentSpeech="any"><Parameter name="grant" value="${grant}"/></ConversationRelay></Connect></Response>`;
 }
+// A single-call listener has no trusted proxy headers or client identities.
+function budget() {
+	let start = Date.now();
+	let requests = 0;
+	return () => {
+		if (Date.now() - start >= 60000) {
+			start = Date.now();
+			requests = 0;
+		}
+		return ++requests <= 12;
+	};
+}
 export function createRelay({ live, resolve, page }: Options) {
 	const wss = live?.wss ?? "wss://simulation.invalid/relay";
 	const https = wss.replace(/^wss:/, "https:");
 	let grant: string | undefined;
+	const webhookBudget = budget();
+	const socketBudget = budget();
 	const server = createServer(async (req, res) => {
 		if (req.method !== "POST" || req.url !== "/voice") {
 			if (page && !live) return page(req, res);
 			return res.writeHead(404).end();
 		}
+		if (live && !webhookBudget())
+			return res.writeHead(429, { "Retry-After": "60" }).end();
 		try {
 			let raw = "";
 			req.setEncoding("utf8");
@@ -78,8 +94,14 @@ export function createRelay({ live, resolve, page }: Options) {
 			res.writeHead(400).end();
 		}
 	});
+	server.requestTimeout = 10000;
+	server.headersTimeout = 5000;
 	const sockets = new WebSocketServer({ noServer: true, maxPayload: 16384 });
 	server.on("upgrade", (req, socket, head) => {
+		if (live && !socketBudget())
+			return socket.end(
+				"HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n",
+			);
 		const url = URL.parse(req.url ?? "/", "http://simulation.invalid");
 		const deny = () =>
 			socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
