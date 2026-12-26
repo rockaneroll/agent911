@@ -1,0 +1,71 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { Ledger } from "./ledger.ts";
+import { createRelay } from "./relay.ts";
+
+export function simulator() {
+	const phrase = "blue harbor";
+	const sample = new Ledger(phrase);
+	const preview = encodeURIComponent(
+		JSON.stringify({ charge: sample.example("agent"), phrase }),
+	);
+	const assets = new Map([
+		[
+			"/",
+			{
+				type: "text/html",
+				data: Buffer.from(
+					readFileSync("public/index.html", "utf8").replace(
+						"DEMO_PREVIEW",
+						preview,
+					),
+				),
+			},
+		],
+		[
+			"/style.css",
+			{ type: "text/css", data: readFileSync("public/style.css") },
+		],
+		[
+			"/app.js",
+			{ type: "text/javascript", data: readFileSync("dist/src/browser.js") },
+		],
+		[
+			"/geist.woff2",
+			{
+				type: "font/woff2",
+				data: readFileSync(
+					"node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2",
+				),
+			},
+		],
+	]);
+	return createRelay({
+		resolve(scene) {
+			if (scene !== "agent" && scene !== "renewal" && scene !== "card") return;
+			const id = randomUUID();
+			const ledger = new Ledger(phrase);
+			ledger.intercept(id, ledger.example(scene));
+			return { ledger, id };
+		},
+		page(req, res) {
+			const asset = assets.get(req.url ?? "");
+			if (!asset || req.method !== "GET") return res.writeHead(404).end();
+			res
+				.writeHead(200, {
+					"Content-Type": asset.type,
+					"X-Content-Type-Options": "nosniff",
+					"Cache-Control": "no-store",
+					"Content-Security-Policy":
+						"default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+				})
+				.end(asset.data);
+		},
+	});
+}
+if (import.meta.main) {
+	const port = Number(process.env.PORT ?? 9110);
+	simulator().listen(port, "127.0.0.1", () =>
+		console.log(`Simulator listening at http://127.0.0.1:${port}`),
+	);
+}

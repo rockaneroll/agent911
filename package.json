@@ -13,15 +13,18 @@
     "test": "node --test --test-timeout=10000 tests/*.test.ts",
     "build": "tsc --project tsconfig.build.json",
     "hygiene:check": "node scripts/hygiene.ts",
-    "check": "npm run typecheck && npm run lint && npm test && npm run build && npm run hygiene:check"
+    "check": "npm run typecheck && npm run lint && npm run build && npm test && npm run hygiene:check",
+    "start": "npm run build && node dist/src/simulator.js"
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.15",
     "@types/node": "26.6.0",
     "@types/ws": "8.18.2",
+    "playwright": "1.66.1",
     "typescript": "6.0.3"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "5.3.1",
     "ws": "8.23.4"
   }
 }
