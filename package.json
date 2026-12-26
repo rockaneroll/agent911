@@ -13,7 +13,7 @@
     "test": "node --test --test-timeout=10000 tests/*.test.ts",
     "build": "tsc --project tsconfig.build.json",
     "hygiene:check": "node scripts/hygiene.ts",
-    "check": "npm run typecheck && npm run lint && npm run build && npm test && npm run hygiene:check",
+    "check": "node scripts/check.ts",
     "start": "npm run build && node dist/src/simulator.js",
     "live": "npm run build && node dist/src/live.js"
   },

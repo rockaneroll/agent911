@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 
 const prohibited =
@@ -7,6 +8,12 @@ const privateText =
 	/[\p{Script=Han}]|\/(?:Use[r]s|ho[m]e)\/|[A-Z]:\\Users\\|(?:gh[pousr]_|github_pat_)[\w]{20,}|(?:sk-|AKIA)[\w-]{16,}|BEGIN (?:\w+ )?PRIVATE KE[Y]|(?:token|secret|password)\s*[:=]\s*['"][\w+/=-]{20,}|\b(?:co-authored-b[y]|generated b[y]|copilo[t]|code[x]|chatgp[t]|claud[e]|open[a]i)\b|\[bo[t]\]/iu;
 
 export function violation(path: string, content: string) {
+	// Apache section 4(d) contains words also used in attribution footers.
+	if (path === "LICENSE" && content)
+		return (
+			createHash("sha256").update(content).digest("hex") !==
+			"cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+		);
 	return (
 		content.includes("\0") ||
 		prohibited.test(path) ||
