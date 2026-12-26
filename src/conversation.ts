@@ -1,6 +1,7 @@
+import { intent, voiceBrain, type VoiceBrain, type Topic } from "./brain.ts";
 import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
-import { dollars, type Ledger, type Charge } from "./ledger.ts";
+import { dollars, type Ledger } from "./ledger.ts";
 
 export interface Target {
 	ledger: Ledger;
@@ -15,26 +16,23 @@ export interface Input {
 	last?: boolean;
 }
 
-function explain(charge: Charge) {
-	const mandate = charge.mandate;
-	if (mandate)
-		return `${mandate.agent} exceeded its ${dollars(mandate.limit)} limit with a ${dollars(charge.cents)} booking at ${charge.merchant}. ${charge.history}`;
-	return `${charge.merchant} requested ${dollars(charge.cents)}. ${charge.history}`;
-}
-
 export function conversation(
 	ws: WebSocket,
 	resolve: (input: Input) => Target | undefined,
 	simulation: boolean,
+	brain: VoiceBrain = voiceBrain(),
 ) {
 	let target: Target | undefined;
 	let confirming = false;
+	let previous: Topic | undefined;
+	let speaking: AbortController | undefined;
 	let speech: NodeJS.Timeout | undefined;
 	let timeout = setTimeout(stop, 10000);
 	function emit(frame: object) {
 		if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(frame));
 	}
 	function cancel() {
+		speaking?.abort();
 		if (speech) clearTimeout(speech);
 		speech = undefined;
 		if (simulation) emit({ type: "cancel" });
@@ -50,21 +48,22 @@ export function conversation(
 			timeout = setTimeout(stop, simulation ? 1000 : 12000);
 		}
 	}
+	function send(token: string, last: boolean) {
+		if (target) target.ledger.record(target.id, "Relay: " + token);
+		emit({
+			type: "text",
+			token,
+			last,
+			interruptible: true,
+			preemptible: true,
+		});
+	}
 	function say(token: string, rest?: string) {
-		const send = (token: string, last: boolean) => {
-			if (target) target.ledger.record(target.id, "Relay: " + token);
-			emit({
-				type: "text",
-				token,
-				last,
-				interruptible: true,
-				preemptible: true,
-			});
-		};
 		send(token, !rest);
 		if (rest) speech = setTimeout(() => send(rest, true), 180);
 	}
 	function stop() {
+		speaking?.abort();
 		clearTimeout(timeout);
 		clearTimeout(speech);
 		if (target) {
@@ -102,7 +101,7 @@ export function conversation(
 			state();
 			say(
 				`Holding ${dollars(charge.cents)} at ${charge.merchant}. `,
-				`${explain(charge)} Say freeze or press 1 to block, or say approve to verify.`,
+				`${charge.mandate ? charge.mandate.agent + " exceeded its " + dollars(charge.mandate.limit) + " limit." : charge.history} Say freeze or press 1 to block, or say approve to verify.`,
 			);
 			return;
 		}
@@ -131,19 +130,11 @@ export function conversation(
 						.trim()
 						.toLowerCase()
 						.replace(/[.!?]+$/, "");
-		if (
-			/^(?:please )?(?:freeze|block|revoke|cancel|stop|trigger the reverse circuit breaker)(?: (?:everything|this|it|the renewal|the payment|the agent|the mandate))?(?: now)?$/.test(
-				text,
-			)
-		) {
+		const kind = intent(text);
+		if (kind === "freeze_now") {
 			ledger.record(id, "Caller: freeze");
 			ledger.freeze(id);
-		} else if (
-			!confirming &&
-			/^(?:approve|approve this|approve payment|approve this payment)$/.test(
-				text,
-			)
-		) {
+		} else if (!confirming && kind === "request_approval") {
 			ledger.record(id, "Caller: request approval");
 			confirming = true;
 			say(
@@ -156,7 +147,12 @@ export function conversation(
 				say("Passphrase did not match. One attempt left.");
 		} else {
 			ledger.record(id, "Caller: context request");
-			say(explain(current.charge));
+			const answer = brain.plan(text, current.charge, previous);
+			previous = answer.topic;
+			const controller = new AbortController();
+			speaking = controller;
+			await answer.speak(controller.signal, send);
+			if (controller.signal.aborted) return;
 		}
 		const result = ledger.get(id);
 		if (result.packet) {
