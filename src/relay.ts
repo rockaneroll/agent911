@@ -1,3 +1,4 @@
+import type { VoiceBrain } from "./brain.ts";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import {
 	createServer,
@@ -14,6 +15,7 @@ export interface Live {
 	callSid: () => string | undefined;
 }
 interface Options {
+	brain?: VoiceBrain;
 	live?: Live;
 	resolve: (scene: string) => Target | undefined;
 	page?: RequestListener;
@@ -50,7 +52,7 @@ function budget() {
 		return ++requests <= 12;
 	};
 }
-export function createRelay({ live, resolve, page }: Options) {
+export function createRelay({ live, resolve, page, brain }: Options) {
 	const wss = live?.wss ?? "wss://simulation.invalid/relay";
 	const https = wss.replace(/^wss:/, "https:");
 	let grant: string | undefined;
@@ -134,6 +136,7 @@ export function createRelay({ live, resolve, page }: Options) {
 					return resolve(live ? "" : (url.searchParams.get("scene") ?? "card"));
 				},
 				!live,
+				brain,
 			);
 		});
 	});

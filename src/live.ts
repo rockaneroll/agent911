@@ -1,3 +1,4 @@
+import { voiceBrain } from "./brain.ts";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { Ledger } from "./ledger.ts";
@@ -35,7 +36,9 @@ export function configure(env: Settings) {
 		phrase.length < 16 ||
 		phrase.length > 128 ||
 		!/^[a-z]+(?: [a-z]+){3,11}$/.test(phrase) ||
-		/^(?:freeze|block|revoke|cancel|stop|trigger|approve) /.test(phrase) ||
+		/\b(?:freeze|block|revoke|cancel|stop|trigger|approve|kill|fraud|trip)\b/.test(
+			phrase,
+		) ||
 		!/^[1-9]\d{0,4}$/.test(port) ||
 		Number(port) > 65535
 	)
@@ -55,6 +58,7 @@ export function prepare(env: Settings, scene: string) {
 	let attempted = false;
 	let sid: string | undefined;
 	const server = createRelay({
+		brain: voiceBrain(env),
 		live: {
 			token,
 			wss,
