@@ -18,6 +18,83 @@ const preview: { charge: Charge; phrase: string } = JSON.parse(
 );
 let socket: WebSocket | undefined;
 let active = false;
+let menu = false;
+const hotline = el<HTMLButtonElement>("#hotline");
+const hangup = el<HTMLButtonElement>("#hangup");
+const receipt = el(".receipt");
+const code = el<HTMLInputElement>("#receiptCode");
+const lookup = el<HTMLButtonElement>("#lookup");
+const receiptDownload = el<HTMLButtonElement>("#receiptDownload");
+const receiptResult = el("#receiptResult");
+let reading: AbortController | undefined;
+function clearReceipt() {
+	reading?.abort();
+	receiptDownload.hidden = true;
+	receiptDownload.onclick = null;
+	receiptResult.textContent = "";
+	lookup.disabled = false;
+}
+function showReceipt(value = "") {
+	clearReceipt();
+	receipt.hidden = !value;
+	code.value = value;
+	if (value)
+		receiptResult.textContent =
+			"Private simulation code · Valid for 10 minutes from dial-in.";
+}
+code.oninput = clearReceipt;
+el("#receiptForm").onsubmit = async (e) => {
+	e.preventDefault();
+	clearReceipt();
+	if (!/^\d{12}$/.test(code.value)) {
+		receiptResult.textContent = "Enter 12 digits to look up your receipt.";
+		return;
+	}
+	const controller = new AbortController();
+	reading = controller;
+	lookup.disabled = true;
+	const request = {
+		headers: { Authorization: "Bearer " + code.value },
+		signal: controller.signal,
+		redirect: "error" as const,
+	};
+	try {
+		const status = await fetch("/demo/status", request);
+		if (!status.ok) throw Error();
+		const state = await status.json();
+		const response = await fetch("/demo/evidence", request);
+		if (!response.ok) throw Error();
+		const packet = await response.json();
+		if (controller.signal.aborted) return;
+		if (
+			state.status !== packet.data.action ||
+			state.publicKey !== packet.publicKey
+		)
+			throw Error();
+		receiptResult.textContent =
+			packet.data.charge.merchant +
+			" · " +
+			(state.settlement === "RELEASED" ? "Released" : "Rolled back");
+		receiptDownload.hidden = false;
+		receiptDownload.onclick = () => download("decision.json", packet);
+	} catch {
+		if (!controller.signal.aborted)
+			receiptResult.textContent =
+				"Receipt unavailable. Check the code and try again.";
+	} finally {
+		if (!controller.signal.aborted) lookup.disabled = false;
+	}
+};
+function download(name: string, value: unknown) {
+	const a = document.createElement("a");
+	a.download = name;
+	a.href = URL.createObjectURL(
+		new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }),
+	);
+	a.click();
+	setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
 let spoken = false;
 let confirming = false;
 let started: number | undefined;
@@ -124,7 +201,7 @@ function inspect(c: Charge, hold?: Hold) {
 					? "Unusual spend · First purchase here"
 					: "Free trial · Annual renewal due";
 	el("#freeze").classList.toggle("tripped", !!tripped);
-	el("#freeze span").textContent = tripped ? "Frozen" : "Freeze";
+	el("#freeze span").textContent = tripped ? "Stopped" : "Freeze";
 	el("#freeze small").textContent = tripped
 		? "Circuit tripped"
 		: "Trip breaker [1]";
@@ -167,20 +244,11 @@ function log(title: string, detail: string, hold?: Hold, publicKey?: string) {
 	body.append(heading, p);
 	event.append(time, body);
 	if (hold?.packet) {
-		const download = document.createElement("button");
-		download.textContent =
+		const save = document.createElement("button");
+		save.textContent =
 			hold.settlement === "RELEASED" ? "Download mandate" : "Download evidence";
-		download.onclick = () => {
-			const a = document.createElement("a");
-			a.download = hold.id + ".json";
-			a.href = URL.createObjectURL(
-				new Blob([JSON.stringify({ ...hold.packet, publicKey }, null, 2)], {
-					type: "application/json",
-				}),
-			);
-			a.click();
-			setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-		};
+		save.onclick = () =>
+			download(hold.id + ".json", { ...hold.packet, publicKey });
 		const check = document.createElement("button");
 		check.textContent = "Verify Ed25519 Signature";
 		check.onclick = async () => {
@@ -190,13 +258,16 @@ function log(title: string, detail: string, hold?: Hold, publicKey?: string) {
 			check.classList.toggle("verified", valid);
 			check.textContent = valid ? "Signature verified" : "Invalid signature";
 		};
-		event.append(check, download);
+		event.append(check, save);
 	}
 	audit.prepend(event);
 	el("#count").textContent = String(audit.childElementCount);
 }
 function controls(enabled: boolean) {
 	active = enabled;
+	hotline.disabled = enabled;
+	input.placeholder = "Ask about this charge…";
+	if (!enabled) hangup.hidden = true;
 	for (const control of document.querySelectorAll<HTMLButtonElement>(
 		".voice button, .rack button",
 	))
@@ -241,6 +312,9 @@ function stopMic() {
 	el("#listen").classList.remove("listening");
 }
 function reset() {
+	menu = false;
+	showReceipt();
+	hotline.hidden = false;
 	const old = socket;
 	socket = undefined;
 	old?.close();
@@ -269,8 +343,35 @@ function reset() {
 	audit.replaceChildren(p);
 	el("#count").textContent = "0";
 }
-function start(scene: Scene) {
-	if (active) return;
+function start(scene: Scene | "hotline") {
+	if (active || hotline.disabled) return;
+	socket?.close();
+	menu = false;
+	showReceipt();
+	hotline.disabled = true;
+	hotline.hidden = scene === "hotline";
+	hangup.hidden = scene !== "hotline";
+	el("#hint").hidden = true;
+	if (scene === "hotline") {
+		badge("#status", "No charge");
+		el("#freeze").classList.remove("tripped");
+		el("#freeze span").textContent = "Freeze";
+		el("#freeze small").textContent = "Trip breaker [1]";
+		el("#stamp").classList.remove("emboss");
+		for (const id of [
+			"#amount",
+			"#merchant",
+			"#source",
+			"#detail",
+			"#delta",
+			"#field",
+			"#metric",
+			"#stamp",
+		])
+			el(id).textContent = "—";
+		el("#settlement").textContent = "Not started";
+	}
+
 	resetTiming();
 	stopMic();
 	silence();
@@ -292,6 +393,8 @@ function start(scene: Scene) {
 	ws.onopen = () => ws.send(JSON.stringify({ type: "setup" }));
 	ws.onclose = () => {
 		if (socket !== ws || done) return;
+		menu = false;
+		hotline.hidden = false;
 		silence();
 		stopMic();
 		controls(false);
@@ -308,6 +411,30 @@ function start(scene: Scene) {
 	ws.onmessage = (event) => {
 		if (socket !== ws || done) return;
 		const message = JSON.parse(event.data);
+		if (message.type === "menu") {
+			menu = true;
+			controls(true);
+			input.placeholder = "Say or type 1, 2 or 3…";
+			for (const b of scenarios) b.disabled = false;
+			for (const b of document.querySelectorAll<HTMLButtonElement>(
+				".rack button,.quick button",
+			))
+				b.disabled = true;
+			badge("#call", "Menu", "good");
+			el("#guidance").textContent = "Simulation only. Say or press 1, 2 or 3.";
+			return;
+		}
+		if (message.type === "menuTimeout") {
+			done = true;
+			menu = false;
+			controls(false);
+			silence();
+			stopMic();
+			hotline.hidden = false;
+			badge("#call", "Call ended");
+			transcript.textContent = "Menu timed out. No payment was held.";
+			return;
+		}
 		if (message.type === "cancel") {
 			silence();
 			append = false;
@@ -320,6 +447,14 @@ function start(scene: Scene) {
 		}
 		if (message.type !== "state") return;
 		const hold: Hold = message.hold;
+		if (menu) {
+			menu = false;
+			for (const b of scenarios) {
+				const selected = b.dataset.scene === hold.charge.scene;
+				b.classList.toggle("active", selected);
+				b.setAttribute("aria-pressed", String(selected));
+			}
+		}
 		inspect(hold.charge, hold);
 		confirming = message.confirming;
 		el("#hint").hidden = !confirming;
@@ -342,6 +477,8 @@ function start(scene: Scene) {
 			started = undefined;
 		} else if (hold.packet) {
 			done = true;
+			hotline.hidden = false;
+			showReceipt(message.receipt);
 			controls(false);
 			stopMic();
 			flat();
@@ -372,28 +509,29 @@ function interrupt() {
 }
 function prompt(text: string) {
 	if (!active || !text.trim()) return;
+	if (menu) input.blur();
 	started = performance.now();
 	silence();
 	notice.textContent = "";
 	input.value = "";
 	socket?.send(
 		JSON.stringify(
-			text.trim() === "1"
-				? { type: "dtmf", digit: "1" }
+			(menu && /^\d$/.test(text.trim())) || text.trim() === "1"
+				? { type: "dtmf", digit: text.trim() }
 				: { type: "prompt", last: true, voicePrompt: text },
 		),
 	);
 }
 window.addEventListener("keydown", (event) => {
 	if (
-		event.key === "1" &&
-		event.target !== input &&
+		(event.key === "1" || (menu && /^[2-3]$/.test(event.key))) &&
+		!(event.target instanceof HTMLInputElement) &&
 		!event.repeat &&
 		!event.metaKey &&
 		!event.ctrlKey &&
 		!event.altKey
 	)
-		prompt("1");
+		prompt(event.key);
 });
 interface Recognizer {
 	processLocally: boolean;
@@ -458,8 +596,17 @@ audio.onclick = () => {
 	notice.textContent = "";
 	if (spoken) speak(transcript.textContent ?? "");
 };
-for (const button of scenarios)
-	button.onclick = () => start(button.dataset.scene as Scene);
+hotline.onclick = () => start("hotline");
+hangup.onclick = () => {
+	if (socket?.readyState === WebSocket.OPEN)
+		socket.send(JSON.stringify({ type: "error" }));
+	else socket?.close();
+};
+scenarios.forEach((button, i) => {
+	button.onclick = () =>
+		menu ? prompt(String(i + 1)) : start(button.dataset.scene as Scene);
+});
+
 el("#reset").onclick = reset;
 el("#question").onclick = () => {
 	interrupt();

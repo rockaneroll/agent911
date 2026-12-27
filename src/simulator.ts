@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { Hotline } from "./inbound.ts";
 import { Ledger } from "./ledger.ts";
 import { createRelay } from "./relay.ts";
 
-export function simulator() {
+export function simulator(menuTimeout = 30000) {
 	const phrase = "blue harbor";
+	const hotline = new Hotline(phrase, "local");
 	const sample = new Ledger(phrase);
 	const preview = encodeURIComponent(
 		JSON.stringify({ charge: sample.example("agent"), phrase }),
@@ -42,6 +44,25 @@ export function simulator() {
 	]);
 	return createRelay({
 		resolve(scene) {
+			if (scene === "hotline") {
+				const callSid = "CA" + randomUUID().replaceAll("-", "");
+				const session = hotline.reserve(
+					new URLSearchParams({
+						CallSid: callSid,
+						To: "local",
+						Direction: "inbound",
+					}),
+				);
+				if (typeof session === "number") return;
+				const menu = hotline.bind({
+					type: "setup",
+					callSid,
+					customParameters: { grant: session.grant },
+				});
+				if (menu) return { ...menu, menuTimeout };
+				return;
+			}
+
 			if (scene !== "agent" && scene !== "renewal" && scene !== "card") return;
 			const id = randomUUID();
 			const ledger = new Ledger(phrase);
@@ -49,6 +70,7 @@ export function simulator() {
 			return { ledger, id };
 		},
 		page(req, res) {
+			if (req.url?.startsWith("/demo/")) return hotline.read(req, res);
 			const asset = assets.get(req.url ?? "");
 			if (!asset || req.method !== "GET") return res.writeHead(404).end();
 			res

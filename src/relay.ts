@@ -7,7 +7,7 @@ import {
 	type RequestListener,
 } from "node:http";
 import { WebSocketServer } from "ws";
-import { conversation, type Target } from "./conversation.ts";
+import { conversation, type Menu, type Target } from "./conversation.ts";
 
 export interface Live {
 	token: string;
@@ -19,7 +19,7 @@ export interface Live {
 interface Options {
 	brain?: VoiceBrain;
 	live?: Live;
-	resolve: (scene: string) => Target | undefined;
+	resolve: (scene: string) => Target | Menu | undefined;
 	page?: RequestListener;
 }
 function valid(
@@ -64,6 +64,13 @@ export function createRelay({ live, resolve, page, brain }: Options) {
 	const webhookBudget = budget();
 	const socketBudget = budget();
 	const server = createServer(async (req, res) => {
+		if (req.method === "GET" && req.url === "/healthz")
+			return res
+				.writeHead(200, {
+					"Content-Type": "text/plain",
+					"Cache-Control": "no-store",
+				})
+				.end("ok");
 		if (req.method !== "POST" || req.url !== "/voice") {
 			if (live?.hotline) return live.hotline.read(req, res);
 			if (page && !live) return page(req, res);

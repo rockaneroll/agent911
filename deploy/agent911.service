@@ -1,0 +1,19 @@
+[Unit]
+Description=Agent911 inbound verification line
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/agent911
+EnvironmentFile=/etc/agent911/inbound.conf
+ExecStart=/usr/bin/env LIVE_MODE=inbound_demo /usr/bin/node dist/src/live.js
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target
