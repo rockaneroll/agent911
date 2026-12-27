@@ -247,6 +247,9 @@ export class Ledger {
 			"Owner requested a freeze",
 		);
 	}
+	matchesPassphrase(text: string) {
+		return timingSafeEqual(hash(text), this.#pass);
+	}
 	async approve(id: string, passphrase: string, event: string) {
 		const item = this.#current(id);
 		if (item.settlement !== "HELD") return this.get(id);
@@ -254,7 +257,7 @@ export class Ledger {
 			throw Error("Active call and event required");
 		const seen = this.#events.get(id);
 		if (!seen || seen.has(event)) return this.get(id);
-		if (!timingSafeEqual(hash(passphrase), this.#pass)) {
+		if (!this.matchesPassphrase(passphrase)) {
 			if (item.attempts === 1)
 				return this.#finish(
 					item,

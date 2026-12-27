@@ -423,6 +423,10 @@ function start(scene: Scene | "hotline") {
 			silence();
 			append = false;
 		}
+		if (message.type === "paused") {
+			interrupted = true;
+			transcript.textContent = "Speech paused. Payment still on hold.";
+		}
 		if (message.type === "text") {
 			transcript.textContent =
 				(append ? transcript.textContent : "") + message.token;
@@ -457,13 +461,12 @@ function start(scene: Scene | "hotline") {
 			connected = true;
 			controls(true);
 			if (confirming) {
-				input.placeholder = "Enter demo passphrase…";
-				el("#guidance").textContent = "Verify the demo phrase or freeze.";
+				input.placeholder = "Ask or enter demo passphrase…";
+				el("#guidance").textContent = "Ask more, verify or freeze.";
 			}
 			badge("#status", "Pending hold", "warn");
 			badge("#call", "On call", "good");
-			for (const id of ["#approve", "#risk", "#question"])
-				el<HTMLButtonElement>(id).disabled = confirming;
+			el<HTMLButtonElement>("#approve").disabled = confirming;
 			started = undefined;
 		} else if (hold.packet) {
 			done = true;
@@ -497,7 +500,7 @@ function interrupt() {
 	transcript.textContent = menu
 		? "Say one for card fraud, two for renewal or three for Agent Pay."
 		: confirming
-			? "Say the demo passphrase or freeze the payment."
+			? "Ask another question, say the demo passphrase or freeze the payment."
 			: "Listening. Ask about the merchant, billing history or payment limit.";
 	log("Speech interrupted", "The caller took the floor.");
 }
