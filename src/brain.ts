@@ -21,6 +21,10 @@ export function intent(text: string) {
 	)
 		return "request_approval";
 	const clauses = text
+		.replace(
+			/^(i (?:don['’]?t recogni[sz]e|didn['’]?t (?:make|authori[sz]e)) (?:it|this|that)(?: (?:charge|purchase|payment|booking|transaction))?) (?:and |so |please )(?=(?:please )?(?:freeze|revoke|stop|block|cancel)\b)/i,
+			"$1, ",
+		)
 		.split(/[.,?!;]+/)
 		.map(clean)
 		.flatMap((part) => {
@@ -92,12 +96,12 @@ function facts(c: Charge) {
 export type Topic = keyof ReturnType<typeof facts>;
 const topics: Record<Topic, RegExp> = {
 	merchant:
-		/\b(merchant|store|shop|vendor|recipient|where|who gets|who is charging|who charged|whos billing|who billed|who took|who is billing|whos charging|company|payee)\b/,
+		/\b(merchant|store|shop|vendor|recipient|where|who gets|who is charging|who charged|whos billing|who billed|who took|who is billing|whos getting my money|who gets paid|whos charging|company|payee)\b/,
 	amount: /\b(amount|how much|price|total|cost|dollars)\b/,
 	history:
 		/\b(history|before|previous|prior|last|often|first time|trial|when|billed|recurring)\b/,
 	mandate:
-		/\b(agent|mandate|ceiling|limit|card|who did this|who triggered|account|instrument|ap2|x402)\b/,
+		/\b(agent|mandate|ceiling|limit|spending cap|budget|card|who did this|who triggered|account|instrument|ap2|x402)\b/,
 	risk: /\b(over|why|risk|scam|fraud|legit|legitimate|anomaly|suspicious|exceed|safe|unusual|injection|difference)\b/,
 	consent:
 		/\b(agree|agreed|authorized|authorize|consent|did i approve|permission)\b/,
@@ -105,6 +109,12 @@ const topics: Record<Topic, RegExp> = {
 		/\b(do nothing|ignore (it|this)|no action|hang up|time out|expires?|dont respond|dont answer|miss the call)\b/,
 	help: /\b(options|help|what can i do|how do i|what should|how can i|explain how)\b/,
 };
+// Only complete, single-purpose questions bypass the provider.
+const directQuestion =
+	/^(?:please )?(?:how much(?: is (?:it|this|the (?:payment|charge))| did they try to take)?|who charged me|who gets paid|(?:whos|who is) (?:the merchant|charging me|billing me|getting my money)|which merchant|how far over(?: the limit)?|(?:whats|what is) the (?:spending cap|limit|amount|total|merchant)|what happens if i do nothing|have i (?:used them|paid here) before|billing history|why flagged|which card)(?: please)?$/;
+const unfamiliar =
+	/\b(?:i dont recogni[sz]e|i didnt (?:make|place|authori[sz]e)|wasnt me|isnt mine|not my (?:purchase|payment|booking|charge))\b/;
+
 // Keep playback controls and every verification turn on the local path.
 export function routeTurn(text: string, confirming: boolean) {
 	const words = clean(text);
@@ -219,6 +229,10 @@ export function voiceBrain(
 			const selected = (Object.keys(topics) as Topic[]).filter((k) =>
 				topics[k].test(words),
 			);
+			if (unfamiliar.test(words)) {
+				for (const topic of ["merchant", "amount", "help"] as const)
+					if (!selected.includes(topic)) selected.push(topic);
+			}
 			if (!selected.length)
 				selected.push(
 					previous ?? "merchant",
@@ -248,7 +262,14 @@ export function voiceBrain(
 				fallback,
 				async speak(signal, emit) {
 					if (signal.aborted || kind !== "answer_context") return;
-					if (!model) {
+					const remember = () => {
+						if (!signal.aborted && !withheld && memory) {
+							memory.history.push(question);
+							if (memory.history.length > 3) memory.history.shift();
+						}
+					};
+					if (!model || directQuestion.test(words) || unfamiliar.test(words)) {
+						remember();
 						emit(fallback, true);
 						return;
 					}
@@ -299,10 +320,7 @@ export function voiceBrain(
 					} catch {
 						if (!signal.aborted) emit(fallback, true);
 					} finally {
-						if (!signal.aborted && !withheld && memory) {
-							memory.history.push(question);
-							if (memory.history.length > 3) memory.history.shift();
-						}
+						remember();
 					}
 				},
 			};
@@ -378,7 +396,7 @@ function provider(
 		signal.addEventListener("abort", abort, { once: true });
 		let buffer = "";
 		let content = "";
-		let delivered = false;
+
 		try {
 			read: while (!signal.aborted) {
 				const { done, value } = await reader.read();
@@ -400,7 +418,6 @@ function provider(
 								? event.delta?.text
 								: event.candidates?.[0]?.content?.parts?.[0]?.text;
 					if (typeof token === "string" && token) {
-						if (delivered) throw Error("Trailing speech");
 						content += token;
 						if (content.length > 1024) throw Error("Oversized proposal");
 					}
@@ -411,13 +428,12 @@ function provider(
 					if (finish) {
 						if (!["stop", "STOP", "end_turn"].includes(finish))
 							throw Error("Incomplete speech");
-						if (!delivered) complete(content);
-						delivered = true;
+						break read;
 					}
 				}
 				if (done) break;
 			}
-			if (!delivered && !signal.aborted) complete(content);
+			if (!signal.aborted) complete(content);
 		} finally {
 			signal.removeEventListener("abort", abort);
 			abort();
