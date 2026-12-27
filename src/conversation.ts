@@ -1,4 +1,4 @@
-import { intent, voiceBrain, type VoiceBrain, type Topic } from "./brain.ts";
+import { routeTurn, voiceBrain, type VoiceBrain, type Topic } from "./brain.ts";
 import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
 import { dollars, type Ledger } from "./ledger.ts";
@@ -171,7 +171,11 @@ export function conversation(
 		const utterance =
 			frame.type === "dtmf" ? "freeze" : (frame.voicePrompt ?? "").trim();
 		const text = utterance.toLowerCase().replace(/[.!?]+$/, "");
-		const kind = intent(text);
+		const route = routeTurn(utterance, confirming);
+		const kind =
+			confirming && route !== "freeze_now" && ledger.matchesPassphrase(text)
+				? "passphrase"
+				: route;
 		function freeze() {
 			ledger.record(id, "Caller: freeze");
 			ledger.freeze(id);
@@ -185,9 +189,17 @@ export function conversation(
 		}
 		if (kind === "freeze_now") {
 			freeze();
-		} else if (!confirming && kind === "request_approval") {
+		} else if (kind === "pause") {
+			ledger.record(id, "Caller: interrupted");
+			if (simulation) emit({ type: "paused" });
+		} else if (kind === "withdraw") {
+			confirming = false;
+			say(
+				"Approval is off. The payment is still on hold. Ask a question or say freeze.",
+			);
+		} else if (kind === "request_approval") {
 			verify();
-		} else if (confirming) {
+		} else if (kind === "passphrase") {
 			ledger.record(id, "Caller: passphrase withheld");
 			await ledger.approve(id, text, randomUUID());
 			if (ledger.get(id).settlement === "HELD")
@@ -199,12 +211,21 @@ export function conversation(
 				sensitive: (value) => ledger.containsPassphrase(value),
 			});
 			previous = answer.topic;
-			const controller = new AbortController();
-			speaking = controller;
-			const proposal = await answer.speak(controller.signal, send);
-			if (controller.signal.aborted) return;
-			if (proposal === "freeze_now") freeze();
-			if (proposal === "request_approval") verify();
+			if (kind === "local_answer") {
+				say(
+					answer.fallback +
+						(confirming
+							? " You can ask more, verify your passphrase, or say freeze."
+							: ""),
+				);
+			} else {
+				const controller = new AbortController();
+				speaking = controller;
+				const proposal = await answer.speak(controller.signal, send);
+				if (controller.signal.aborted) return;
+				if (proposal === "freeze_now") freeze();
+				if (proposal === "request_approval") verify();
+			}
 		}
 		const result = ledger.get(id);
 		if (result.packet) {

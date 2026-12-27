@@ -7,6 +7,11 @@ const clean = (text: string) =>
 		.replace(/[^a-z0-9]+/g, " ")
 		.trim();
 
+const playback =
+	/\b(?:stop|pause|cancel|mute|quit) (?:the |your |this )?(?:talking|speaking|reading|for (?:a |one )?(?:second|moment|minute|now)|and listen|and wait|explaining|saying|voice|audio|playback|speech|explanation|narration|readout|message|announcement|recording)\b/;
+const withdraw =
+	/^(?:please )?(?:cancel (?:the |my )?(?:approval|verification)|go back|back out|never mind|dont approve|do not approve)(?: please)?$/;
+
 export function intent(text: string) {
 	const words = clean(text);
 	if (
@@ -15,8 +20,26 @@ export function intent(text: string) {
 		)
 	)
 		return "request_approval";
-	for (const part of text.split(/[.,?!;]+/)) {
-		const command = clean(part);
+	const clauses = text
+		.split(/[.,?!;]+/)
+		.map(clean)
+		.flatMap((part) => {
+			if (
+				!playback.test(part) ||
+				/\b(not|dont|never|if|said|explain|how|what|why|should)\b/.test(part)
+			)
+				return [part];
+			return part.split(
+				/ (?:and (?:then )?|then )(?=(?:please )?(?:freeze|block|revoke|stop|cancel|pause|mute|quit|kill|trip|trigger)\b)/,
+			);
+		});
+	for (const command of clauses) {
+		if (
+			command === "stop" &&
+			/^stop (?:who|which|why|where|what|how|tell me)\b/.test(words)
+		)
+			continue;
+		if (playback.test(command) || withdraw.test(command)) continue;
 		if (
 			/\b(?:not|dont|never|shouldnt|cannot|didnt|wouldnt|said|say|meaning|means|explain|about|if)\b/.test(
 				command,
@@ -82,6 +105,39 @@ const topics: Record<Topic, RegExp> = {
 		/\b(do nothing|ignore (it|this)|no action|hang up|time out|expires?|dont respond|dont answer|miss the call)\b/,
 	help: /\b(options|help|what can i do|how do i|what should|how can i|explain how)\b/,
 };
+// Keep playback controls and every verification turn on the local path.
+export function routeTurn(text: string, confirming: boolean) {
+	const words = clean(text);
+	const action = intent(text);
+	if (action !== "answer_context") return action;
+	if (withdraw.test(words)) return "withdraw";
+	const asks =
+		/\b(?:who|what|why|where|when|which|how|tell me|explain|remind me|repeat|show me|did i|have i|is it|is this|was this|can i|could i|(?:can|could|would|will) you (?:please )?(?:tell|confirm|check|repeat|explain|remind|show|clarify|give|say|read)|may i)\b/.test(
+			words,
+		);
+	if (playback.test(words)) return asks ? "local_answer" : "pause";
+	if (
+		!words ||
+		/^(?:please )?(?:pause|wait|hold on|one moment|give me a second|be quiet|quiet|shush)(?: please)?$/.test(
+			words,
+		)
+	)
+		return "pause";
+	if (confirming) {
+		if (
+			asks ||
+			(/\?$/.test(text) &&
+				Object.values(topics).some((pattern) => pattern.test(words))) ||
+			/^(?:merchant|amount|billing history|risk|help|limit|repeat that|more details)(?: please)?$/.test(
+				words,
+			)
+		)
+			return "local_answer";
+		return "passphrase";
+	}
+	return action;
+}
+
 type Emit = (token: string, last: boolean) => void;
 type Intent = ReturnType<typeof intent>;
 interface Memory {
