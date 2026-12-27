@@ -2,7 +2,7 @@
 
 [Quickstart](../README.md) · [Recording plan](demo-script.md)
 
-## Two ways to reach the same hold
+## Call paths to the same decision engine
 
 ```mermaid
 flowchart TD
@@ -13,13 +13,16 @@ flowchart TD
   D --> W
   W --> T[Twilio ConversationRelay]
   T <-->|Signed upgrade and bound setup| S[WebSocket orchestrator]
-  S -->|Inbound only| P[Scenario menu]
+  S -->|Inbound| P[Scenario menu]
+  X[Local rehearsal] -->|Loopback setup| P
   P --> L[Isolated demo hold]
   L --> C[Deterministic safety core]
   S --> C
-  C -->|Topics and facts| B[VoiceBrain]
-  B -->|Optional| M[Streaming model]
-  M -->|Speech tokens| S
+  C -->|Context request| B[VoiceBrain]
+  B -->|Filtered question and facts| M[Optional streaming model]
+  M -->|Reply and proposed intent| V[Validate and check request]
+  V -->|Speech| S
+  V -->|Action request| C
   B -->|Local answers| S
   C -->|Freeze or failure| F[AP2 / x402 reverse circuit breaker]
   C -->|Verified second turn| A[Voice-Signed Mandate]
@@ -31,7 +34,7 @@ flowchart TD
 
 **Inbound.** [The hotline](../src/inbound.ts) accepts only inbound requests for its configured number. A reservation lasts 30 seconds. The signed WebSocket setup consumes the grant for that call ID. The interruptible menu then allows 30 seconds to select a scenario. A final voice turn or DTMF selects the case and allocates a fresh ledger, signing key and transaction ID. Each simulated call is isolated. A disconnect before selection closes the menu without creating a payment.
 
-**Browser.** [Mission Control](../src/simulator.ts) runs a separate loopback server. It sends local setup, prompt, interrupt and digit frames through the same conversation logic. Simulator-only state and cancellation frames stay off live sockets. The browser never places a call or connects to an external model.
+**Browser.** [Mission Control](../src/simulator.ts) runs a separate loopback server. It sends local setup, prompt, interrupt and digit frames through the same conversation logic. Simulator-only state and cancellation frames stay off live sockets. The **Inbound hotline rehearsal** reserves a synthetic call, binds a one-use grant and reuses the inbound menu. Menu digits 1, 2 and 3 select a scenario. After selection, 1 trips the breaker. The local receipt form reads the same status and evidence routes using a Bearer header. The browser never places a call or connects to an external model.
 
 ## Speech and authority
 
@@ -41,9 +44,23 @@ flowchart TD
 | --- | --- |
 | `freeze_now` | Freeze immediately, including while confirming. DTMF 1 has the same effect after selection. |
 | `request_approval` | Ask for a separate passphrase turn. A fixed-length hash comparison checks it in constant time. |
-| `answer_context` | Select merchant, history, amount, instrument, risk or help facts. Follow-ups can reuse the previous topic. |
+| `answer_context` | Answer questions about the merchant, amount, history, consent, instrument, risk or consequences of inaction. Follow-ups can reuse the previous topic. |
 
-Live streaming uses Chat Completions, Messages or GenerateContent over server-sent events. The request includes only the topic list, previous topic and fictional facts. Caller text, secrets, contact information and signing material are excluded. The adapter treats model output as speech. It cannot call the ledger, interpret a passphrase or authorize a transfer. Generation errors, empty responses and the 3.5-second deadline fall back to local facts. An explicit interruption suppresses fallback so a stale answer cannot overwrite the caller's new turn.
+### What the model receives
+
+In an enabled live session, a caller question can go beyond the local topic list. The provider receives the current filtered utterance, up to three previous questions from this call, the selected topics and facts about the held charge. The adapter withholds turns above 500 characters, suspected credentials and recognized instruction overrides. It checks for configured phrase words and adjacent fragments before sending text or keeping it in history. The verification turn stays inside the controller. The application does not log provider prompts. Filters cannot remove every kind of personal information, so use fictional details throughout.
+
+### What the model can propose
+
+The adapter reads server-sent events from Chat Completions, Messages or GenerateContent. It validates a complete JSON object before speaking. One possible reply is shown below.
+
+```json
+{"intent":"answer_context","reply":"Voyager tried to book a flight for $850 against a $250 limit."}
+```
+
+The two required fields are a spoken `reply` and one `intent` from the table. A validated answer is sent as interruptible tokens. For action proposals, local code checks for an explicit matching request and uses the same deterministic freeze or verification path as a direct command. A model cannot sign, approve, compare credentials or change settlement. An explicit freeze or DTMF 1 aborts an outstanding request without waiting for a reply.
+
+Empty, malformed and failed responses or the **3.5-second** deadline trigger local answers. An interrupt suppresses stale speech and fallback. Offline, “Who charged me and did I agree?” identifies the merchant and the available approval record. “Is this a scam? What happens if I do nothing?” explains the risk signal and the automatic rollback.
 
 ## State and evidence
 
