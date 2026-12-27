@@ -1,10 +1,16 @@
 # Try the hotline
 
+## Open the walkthrough without installing anything
+
+Extract the review bundle and open `Agent911.html` with a current Chromium browser. From a source checkout, run `npm run build` after dependency installation and open `dist/Agent911.html`. The **Offline walkthrough** link in the running simulator downloads the same build.
+
+Select **Agent Pay**, ask the suggested question and press **1** to stop the booking. Select **Verify signature** before downloading. An invalid signature blocks export. Choose **Start over** to compare an approval. The six pre-signed outcomes use fictional data. The file contains public keys and fixed answers. It cannot take a call, verify a passphrase or sign a new decision.
+
 ## Inbound hotline rehearsal
 
 Run `npm start` and open the printed loopback address. Choose **Inbound hotline rehearsal**. This simulation places no call. Turn sound on for local speech playback. Say or type “three” or press the Agent Pay selector. The other options are 1 for card fraud and 2 for a renewal. If the browser lacks on-device speech, use the input or keyboard.
 
-Interrupt with “Who charged me?” and ask “What happens if I do nothing?” Say “freeze” or press 1 during verification to roll back. For approval, request it first and enter the displayed demo phrase only on the next turn. Use **Look up receipt** to read the outcome and download the signed packet. A 12-digit code is private, expires ten minutes after reservation and works only on the originating server. A restart clears all calls and receipts.
+Say “Stop talking” to silence the warning while the hold remains active. Interrupt with “Who charged me?” and ask “What happens if I do nothing?” Say “freeze” or press 1 during verification to roll back. For approval, request it first, ask about the merchant or billing history, then enter the displayed demo phrase in its own turn. Questions like these preserve the remaining attempts. Use **Look up receipt** to read the outcome and download the signed packet. A 12-digit code is private, expires ten minutes after reservation and works only on the originating server. A restart clears all calls and receipts.
 
 ## Access after owner approval
 

@@ -46,6 +46,10 @@ flowchart TD
 | `request_approval` | Ask for a separate passphrase turn. A fixed-length hash comparison checks it in constant time. |
 | `answer_context` | Answer questions about the merchant, amount, history, consent, instrument, risk or consequences of inaction. Follow-ups can reuse the previous topic. |
 
+“Stop talking” pauses speech and leaves the hold intact. An explicit payment freeze takes priority. During confirmation the controller answers recognized questions locally, preserving the count of failed attempts. It checks the configured passphrase locally even if it begins with a question word.
+
+Direct questions such as “Who charged me?” and “How far over the limit?” use the local ledger even when a model is enabled. A report of an unfamiliar charge prompts the caller to decide. A valid stream terminator can complete an answer without waiting for the connection to close.
+
 ### What the model receives
 
 In an enabled live session, a caller question can go beyond the local topic list. The provider receives the current filtered utterance, up to three previous questions from this call, the selected topics and facts about the held charge. The adapter withholds turns above 500 characters, suspected credentials and recognized instruction overrides. It checks for configured phrase words and adjacent fragments before sending text or keeping it in history. The verification turn stays inside the controller. The application does not log provider prompts. Filters cannot remove every kind of personal information, so use fictional details throughout.
@@ -69,6 +73,12 @@ The [ledger](../src/ledger.ts) tracks cents as integers. A held charge starts at
 For a blocked decision the ledger rolls back the pending settlement, blocks the merchant and, where applicable, blocks the card or revokes the mandate ID locally. A trial renewal produces a cancellation record. The signed AP2/x402 example models a wallet enforcing a ceiling. An external payment processor would need its own enforcement adapter.
 
 The decision contains facts, action, timestamp, reason, readable summary and a SHA-256 digest of the redacted transcript, time and decision. Signing and validation precede settlement changes. Ed25519 signs the UTF-8 bytes of `JSON.stringify(packet.data)`. Preserve property order. The browser verifies against the session key received at the start of the hold and checks the decision and transaction ID. A downloaded key alone cannot establish provenance. A server signature records the decision without proving speaker identity.
+
+### Evidence in the browser
+
+The simulator checks the audit signature before export. Receipt lookup also compares the decision and amount with the status response. For a receipt already shown in this tab, it checks the transaction ID recorded at the decision and the public key received when the hold began. After reset or on another tab, the two receipt responses share the same server trust boundary.
+
+The [walkthrough builder](../scripts/walkthrough.ts) creates six pre-signed examples in `dist/Agent911.html`. Only sample records and public keys travel with the file. Signature checks can detect changes to a sample against its included key. To establish the origin of the file itself, compare its checksum with an independently trusted copy. The walkthrough has no signing capability.
 
 ## Boundaries and limits
 

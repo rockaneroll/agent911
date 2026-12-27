@@ -2,9 +2,15 @@
 
 A stolen card, a forgotten trial or a hijacked shopping agent can move money before the owner sees a yes-or-no text alert. Agent911, the KarPak × DoWhat safety layer, holds the charge and calls through Twilio ConversationRelay so the owner can interrupt, question the amount and trigger a **Reverse Circuit Breaker** or confirm a **Voice-Signed Mandate** with a passphrase.
 
-[Architecture and trust boundaries](docs/architecture.md) · [Judge access](docs/judge-access.md) · [Demo script](docs/demo-script.md) · [Submission checklist](docs/submission-checklist.md) · [Apache-2.0](LICENSE)
+[Architecture and trust boundaries](docs/architecture.md) · [Judge access](docs/judge-access.md) · [Demo script](docs/demo-script.md) · [Project entry](docs/devpost.md) · [Submission checklist](docs/submission-checklist.md) · [Apache-2.0](LICENSE)
 
 ## Try it offline
+
+**No installation.** In the review bundle, open `Agent911.html` directly in a current Chromium browser. Pick **Agent Pay**, ask the suggested question, press **1** and select **Verify signature**. The file contains six pre-signed outcomes for three fictional charges. It works offline without a microphone or server. For free-form questions, interruptions and fresh decisions, run the full simulator below.
+
+**From source.** After installing dependencies, `npm run build` creates `dist/Agent911.html`. The console also offers this file under **Offline walkthrough**.
+
+### Run the simulator
 
 From the repository root, use [nvm](https://github.com/nvm-sh/nvm) to install the Node.js **26.15.1 LTS** release pinned in `.nvmrc`. Alternatively, install that exact release from [Node.js](https://nodejs.org/dist/v26.15.1/) and start at the version check below.
 
@@ -35,7 +41,9 @@ Use `npm run dry-run` to check the live listener with temporary local fixtures, 
 | 02 · Stealth renewal · $199 | “What is my billing history?” | Record the Nimbus Studio cancellation and block the merchant |
 | 03 · Agent Pay · $850 | “How far over the limit?” | Revoke Voyager's $250 mandate and roll back the held booking |
 
-For the approval path, start another scenario, choose **Approve**, then submit the simulator phrase `blue harbor` separately. Two failed attempts freeze the payment. Each new scenario has an independent ledger. Reset or reload clears the tab's audit log.
+Try “Stop talking” to pause the voice while leaving the charge on hold. An explicit “Freeze the payment” or **1** still blocks the payment immediately.
+
+For the approval path, start another scenario and choose **Approve**. Ask “Who charged me?” and “What is my billing history?” without spending either attempt. Then submit the simulator phrase `blue harbor` separately. Two failed attempts freeze the payment. Each new scenario has an independent ledger. Reset or reload clears the tab's audit log.
 
 The microphone requires local English recognition, permission and a supported browser. Sound playback needs a local English voice. Typed prompts, shortcuts and buttons work without audio. The acoustic strip illustrates relay activity. Interrupt timing measures local cancellation, while breaker timing measures the round trip to the decision. Neither measures carrier latency.
 
