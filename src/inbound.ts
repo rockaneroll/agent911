@@ -1,7 +1,8 @@
+import { choose } from "./scenarios.ts";
 import { randomUUID, randomInt } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Input, Menu, Target } from "./conversation.ts";
-import { Ledger, type Scene } from "./ledger.ts";
+import { Ledger } from "./ledger.ts";
 
 interface Session {
 	grant: string;
@@ -9,24 +10,6 @@ interface Session {
 	phase: "WAITING" | "MENU" | "CLOSED";
 	target?: Target;
 }
-function choose(frame: Input): Scene | undefined {
-	const words =
-		frame.type === "dtmf"
-			? frame.digit
-			: frame.type === "prompt" && frame.last === true
-				? frame.voicePrompt
-				: undefined;
-	if (typeof words !== "string") return;
-	const options = [
-		/\b(1|one|card|credit)\b/i,
-		/\b(2|two|renewal|subscription|trial)\b/i,
-		/\b(3|three|agent|booking)\b/i,
-	];
-	const matches = options.map((re) => re.test(words));
-	if (matches.filter(Boolean).length !== 1) return;
-	return (["card", "renewal", "agent"] as const)[matches.indexOf(true)];
-}
-
 export class Hotline {
 	#misses = 0;
 	#window = Date.now();

@@ -1,3 +1,4 @@
+import { connect, readReceipt } from "./transport.ts";
 import { verify } from "./signature.ts";
 import type { Charge, Hold, Scene } from "./ledger.ts";
 
@@ -14,7 +15,7 @@ const wave = document.querySelector<SVGElement>("#wave");
 const svg = "http://www.w3.org/2000/svg";
 const audit = el("#audit");
 const scenarios = document.querySelectorAll<HTMLButtonElement>("[data-scene]");
-let socket: WebSocket | undefined;
+let socket: ReturnType<typeof connect> | undefined;
 let active = false;
 let menu = false;
 const hotline = el<HTMLButtonElement>("#hotline");
@@ -52,18 +53,8 @@ el("#receiptForm").onsubmit = async (e) => {
 	const controller = new AbortController();
 	reading = controller;
 	lookup.disabled = true;
-	const request = {
-		headers: { Authorization: "Bearer " + code.value },
-		signal: controller.signal,
-		redirect: "error" as const,
-	};
 	try {
-		const status = await fetch("/demo/status", request);
-		if (!status.ok) throw Error();
-		const state = await status.json();
-		const response = await fetch("/demo/evidence", request);
-		if (!response.ok) throw Error();
-		const packet = await response.json();
+		const { state, packet } = await readReceipt(code.value, controller.signal);
 		if (controller.signal.aborted) return;
 		const anchor = receiptKeys.get(code.value);
 		const valid =
@@ -399,10 +390,9 @@ function start(scene: Scene | "hotline") {
 	let connected = false;
 	let trustedKey: string | undefined;
 	let append = false;
-	const ws = new WebSocket(`ws://${location.host}/relay?scene=${scene}`);
+	const ws = connect(scene, onMessage, onClose);
 	socket = ws;
-	ws.onopen = () => ws.send(JSON.stringify({ type: "setup" }));
-	ws.onclose = () => {
+	function onClose(reason?: string) {
 		if (socket !== ws || done) return;
 		menu = false;
 		hotline.hidden = false;
@@ -418,12 +408,15 @@ function start(scene: Scene | "hotline") {
 			el("#settlement").textContent = "Unconfirmed";
 		}
 		transcript.textContent =
-			"No approval received. Select a scenario to retry.";
-		log("Call unavailable", "Connection closed before a decision arrived.");
-	};
-	ws.onmessage = (event) => {
+			reason ?? "No approval received. Select a scenario to retry.";
+		log(
+			reason ? "Signing unavailable" : "Call unavailable",
+			reason ?? "Connection closed before a decision arrived.",
+		);
+	}
+	function onMessage(data: string) {
 		if (socket !== ws || done) return;
-		const message = JSON.parse(event.data);
+		const message = JSON.parse(data);
 		if (message.type === "menu") {
 			menu = true;
 			controls(true);
@@ -519,7 +512,7 @@ function start(scene: Scene | "hotline") {
 			transcript.textContent = hold.packet.data.summary;
 			log(hold.packet.data.reason, hold.packet.data.summary, hold, trustedKey);
 		}
-	};
+	}
 }
 function interrupt() {
 	if (!active || interrupted) return;
@@ -630,9 +623,7 @@ audio.onclick = () => {
 };
 hotline.onclick = () => start("hotline");
 hangup.onclick = () => {
-	if (socket?.readyState === WebSocket.OPEN)
-		socket.send(JSON.stringify({ type: "error" }));
-	else socket?.close();
+	socket?.send(JSON.stringify({ type: "error" }));
 };
 scenarios.forEach((button, i) => {
 	button.onclick = () =>

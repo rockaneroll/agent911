@@ -1,12 +1,12 @@
 import type { Hotline } from "./inbound.ts";
-import type { VoiceBrain } from "./brain.ts";
+import { voiceBrain, type VoiceBrain } from "./brain.ts";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import {
 	createServer,
 	type IncomingMessage,
 	type RequestListener,
 } from "node:http";
-import { WebSocketServer } from "ws";
+import { WebSocket, WebSocketServer } from "ws";
 import { conversation, type Menu, type Target } from "./conversation.ts";
 
 export interface Live {
@@ -142,8 +142,7 @@ export function createRelay({ live, resolve, page, brain }: Options) {
 		)
 			return deny();
 		sockets.handleUpgrade(req, socket, head, (ws) => {
-			conversation(
-				ws,
+			const session = conversation(
 				(frame) => {
 					if (live?.hotline) return live.hotline.bind(frame);
 					if (live) {
@@ -158,8 +157,22 @@ export function createRelay({ live, resolve, page, brain }: Options) {
 					return resolve(live ? "" : (url.searchParams.get("scene") ?? "card"));
 				},
 				!live,
-				brain,
+				brain ?? voiceBrain(),
+				(frame) => {
+					if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(frame));
+				},
+				() => ws.close(),
 			);
+			ws.on("message", (raw, binary) => {
+				if (binary) return session.stop();
+				try {
+					void session.receive(JSON.parse(raw.toString())).catch(session.stop);
+				} catch {
+					void session.stop();
+				}
+			});
+			ws.on("close", session.stop);
+			ws.on("error", session.stop);
 		});
 	});
 	return server;

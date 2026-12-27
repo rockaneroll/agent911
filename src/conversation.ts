@@ -1,10 +1,22 @@
-import { routeTurn, voiceBrain, type VoiceBrain, type Topic } from "./brain.ts";
-import { randomUUID } from "node:crypto";
-import { WebSocket } from "ws";
-import { dollars, type Ledger } from "./ledger.ts";
+import type { VoiceBrain } from "./brain.ts";
+import { routeTurn, type Topic } from "./dialogue.ts";
+import { dollars } from "./scenarios.ts";
+import type { Ledger, Hold } from "./ledger.ts";
 
 export interface Target {
-	ledger: Ledger;
+	ledger: Pick<
+		Ledger,
+		| "publicKey"
+		| "get"
+		| "call"
+		| "record"
+		| "containsPassphrase"
+		| "matchesPassphrase"
+		| "approve"
+	> & {
+		freeze(id: string): Hold | Promise<Hold>;
+		expire(id: string): Hold | Promise<Hold>;
+	};
 	id: string;
 }
 export interface Menu {
@@ -23,10 +35,11 @@ export interface Input {
 }
 
 export function conversation(
-	ws: WebSocket,
 	resolve: (input: Input) => Target | Menu | undefined,
 	simulation: boolean,
-	brain: VoiceBrain = voiceBrain(),
+	brain: VoiceBrain,
+	emit: (frame: object) => void,
+	close: () => void,
 ) {
 	let target: Target | undefined;
 	let menu: Menu | undefined;
@@ -36,9 +49,6 @@ export function conversation(
 	let speaking: AbortController | undefined;
 	let speech: NodeJS.Timeout | undefined;
 	let timeout = setTimeout(stop, 10000);
-	function emit(frame: object) {
-		if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(frame));
-	}
 	function cancel() {
 		speaking?.abort();
 		if (speech) clearTimeout(speech);
@@ -76,7 +86,10 @@ export function conversation(
 		send(token, !rest);
 		if (rest) speech = setTimeout(() => send(rest, true), 180);
 	}
-	function stop() {
+	let stopped = false;
+	async function stop() {
+		if (stopped) return;
+		stopped = true;
 		menu?.close();
 		speaking?.abort();
 		clearTimeout(timeout);
@@ -84,7 +97,13 @@ export function conversation(
 		if (target) {
 			const { ledger, id } = target;
 			target = undefined;
-			const hold = ledger.expire(id);
+			let hold: Hold;
+			try {
+				hold = await ledger.expire(id);
+			} catch {
+				// No signed outcome can be shown if the signing operation failed.
+				return close();
+			}
 			if (simulation)
 				emit({
 					type: "state",
@@ -94,7 +113,7 @@ export function conversation(
 					receipt: hold.packet ? menu?.receipt : undefined,
 				});
 		}
-		ws.close();
+		close();
 	}
 	function begin(resolved: Target) {
 		if (resolved.ledger.get(resolved.id).status !== "PENDING_HOLD")
@@ -121,6 +140,7 @@ export function conversation(
 		);
 	}
 	async function receive(frame: Input) {
+		if (stopped) return;
 		if (frame.type === "setup") {
 			if (target || menu) return;
 			const resolved = resolve(frame);
@@ -178,7 +198,7 @@ export function conversation(
 				: route;
 		function freeze() {
 			ledger.record(id, "Caller: freeze");
-			ledger.freeze(id);
+			return ledger.freeze(id);
 		}
 		function verify() {
 			ledger.record(id, "Caller: request approval");
@@ -188,7 +208,7 @@ export function conversation(
 			);
 		}
 		if (kind === "freeze_now") {
-			freeze();
+			await freeze();
 		} else if (kind === "pause" || kind === "withdraw_paused") {
 			if (kind === "withdraw_paused") confirming = false;
 			ledger.record(id, "Caller: interrupted");
@@ -202,7 +222,7 @@ export function conversation(
 			verify();
 		} else if (kind === "passphrase") {
 			ledger.record(id, "Caller: passphrase withheld");
-			await ledger.approve(id, text, randomUUID());
+			await ledger.approve(id, text, crypto.randomUUID());
 			if (ledger.get(id).settlement === "HELD")
 				say("Passphrase did not match. One attempt left.");
 		} else {
@@ -224,7 +244,7 @@ export function conversation(
 				speaking = controller;
 				const proposal = await answer.speak(controller.signal, send);
 				if (controller.signal.aborted) return;
-				if (proposal === "freeze_now") freeze();
+				if (proposal === "freeze_now") await freeze();
 				if (proposal === "request_approval") verify();
 			}
 		}
@@ -242,14 +262,5 @@ export function conversation(
 		}
 		state();
 	}
-	ws.on("message", (raw, binary) => {
-		if (binary) return stop();
-		try {
-			void receive(JSON.parse(raw.toString())).catch(stop);
-		} catch {
-			stop();
-		}
-	});
-	ws.on("close", stop);
-	ws.on("error", stop);
+	return { receive, stop };
 }
