@@ -1,3 +1,5 @@
+import { dollars, describe, example } from "./scenarios.ts";
+export { dollars };
 import {
 	createHash,
 	generateKeyPairSync,
@@ -60,13 +62,6 @@ export function verifyPacket(packet: Packet, publicKey: string) {
 		return false;
 	}
 }
-export function dollars(cents: number) {
-	return new Intl.NumberFormat("en-US", {
-		style: "currency",
-		currency: "USD",
-	}).format(cents / 100);
-}
-
 function letters(text: string) {
 	return text
 		.normalize("NFKC")
@@ -113,41 +108,9 @@ export class Ledger {
 		this.#sign = signer;
 	}
 	example(scene: Scene): Charge {
-		switch (scene) {
-			case "card":
-				return {
-					scene,
-					cents: 42000,
-					merchant: "Atlas Supply",
-					card: "4821",
-					unusual: true,
-					history:
-						"First purchase here. Your usual card purchases are under $80.",
-				};
-			case "renewal":
-				return {
-					scene,
-					cents: 19900,
-					merchant: "Nimbus Studio",
-					afterTrial: true,
-					history:
-						"One free 14-day trial. No previous paid invoices. Annual renewal starts today.",
-				};
-			case "agent": {
-				const details = { id: "AP2-7092", agent: "Voyager", limit: 25000 };
-				return {
-					scene,
-					cents: 85000,
-					merchant: "Meridian Air",
-					history:
-						"No prior bookings. Untrusted checkout instructions changed the fare.",
-					mandate: {
-						...details,
-						signature: signature(this.#keys.privateKey, details),
-					},
-				};
-			}
-		}
+		return example(scene, (details) =>
+			signature(this.#keys.privateKey, details),
+		);
 	}
 	blocked(merchant: string) {
 		return this.#merchants.has(merchant);
@@ -300,12 +263,7 @@ export class Ledger {
 		if (item.settlement !== "HELD") return structuredClone(item);
 		const c = item.charge;
 		const approved = action === "APPROVED_VOICE_MANDATE";
-		const effect = c.mandate
-			? `AP2 / x402 mandate ${c.mandate.id} revoked`
-			: c.card
-				? `Card ending ${c.card} blocked`
-				: "Renewal cancellation recorded";
-		const summary = `${c.merchant} · ${dollars(c.cents)}. ${approved ? "Voice-Signed Mandate issued." : effect + ". Merchant blocked. Pending settlement rolled back."}`;
+		const summary = describe(c, approved);
 		const data = {
 			id: item.id,
 			charge: c,

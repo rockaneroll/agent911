@@ -10,6 +10,10 @@ export function simulator(menuTimeout = 30000) {
 	const tour = readFileSync("dist/Agent911.html");
 	const assets = new Map([
 		[
+			"/transport.js",
+			{ type: "text/javascript", data: readFileSync("dist/src/transport.js") },
+		],
+		[
 			"/signature.js",
 			{ type: "text/javascript", data: readFileSync("dist/src/signature.js") },
 		],
