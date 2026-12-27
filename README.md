@@ -2,13 +2,21 @@
 
 A stolen card, a forgotten trial or a hijacked shopping agent can move money before the owner sees a yes-or-no text alert. Agent911, the KarPak × DoWhat safety layer, holds the charge and calls through Twilio ConversationRelay so the owner can interrupt, question the amount and trigger a **Reverse Circuit Breaker** or confirm a **Voice-Signed Mandate** with a passphrase.
 
+[Open the browser simulator](https://rockaneroll.github.io/agent911/) · [Guided walkthrough](https://rockaneroll.github.io/agent911/walkthrough.html) · [Documentation](https://rockaneroll.github.io/agent911/docs/)
+
+## Try a hold in your browser
+
+Choose **Agent Pay**, interrupt with “Which agent?” and press **1** to freeze the $850 booking. Verify the signature in the audit log. To try approval, choose **Stealth renewal**, select **Approve** and enter the public practice phrase `blue harbor` in a separate turn.
+
+The public simulator signs fictional decisions in your tab. It uses no phone line or payment service. Reset or reload clears its receipts. Use a current browser with Ed25519 support, or try the guided walkthrough. Select **Download for offline use** in the simulator to save the walkthrough as a single file.
+
 [Architecture and trust boundaries](docs/architecture.md) · [Judge access](docs/judge-access.md) · [Demo script](docs/demo-script.md) · [Project entry](docs/devpost.md) · [Submission checklist](docs/submission-checklist.md) · [Apache-2.0](LICENSE)
 
 ## Try it offline
 
 **No installation.** In the review bundle, open `Agent911.html` directly in a current Chromium browser. Pick **Agent Pay**, ask the suggested question, press **1** and select **Verify signature**. The file contains six pre-signed outcomes for three fictional charges. It works offline without a microphone or server. For free-form questions, interruptions and fresh decisions, run the full simulator below.
 
-**From source.** After installing dependencies, `npm run build` creates `dist/Agent911.html`. The console also offers this file under **Offline walkthrough**.
+**From source.** After installing dependencies, `npm run build` creates `dist/Agent911.html`. The local console also offers this file under **Offline walkthrough**. GitHub Pages publishes only `dist/site/` after the checks on `main` pass. The live listener runs separately.
 
 ### Run the simulator
 

@@ -13,3 +13,4 @@
  .held .tour-links,.decided .tour-links{display:none}
  #tour,#portable{font-size:.775rem}
 }
+.site-info nav{display:flex;gap:8px 20px;flex-wrap:wrap}
