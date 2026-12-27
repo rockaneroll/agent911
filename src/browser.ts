@@ -1,3 +1,4 @@
+import { verify } from "./signature.ts";
 import type { Charge, Hold, Scene } from "./ledger.ts";
 
 function el<T extends HTMLElement = HTMLElement>(selector: string) {
@@ -24,6 +25,7 @@ const lookup = el<HTMLButtonElement>("#lookup");
 const receiptDownload = el<HTMLButtonElement>("#receiptDownload");
 const receiptResult = el("#receiptResult");
 let reading: AbortController | undefined;
+const receiptKeys = new Map<string, { id: string; key: string }>();
 function clearReceipt() {
 	reading?.abort();
 	receiptDownload.hidden = true;
@@ -63,15 +65,30 @@ el("#receiptForm").onsubmit = async (e) => {
 		if (!response.ok) throw Error();
 		const packet = await response.json();
 		if (controller.signal.aborted) return;
-		if (
-			state.status !== packet.data.action ||
-			state.publicKey !== packet.publicKey
-		)
-			throw Error();
+		const anchor = receiptKeys.get(code.value);
+		const valid =
+			state.publicKey === packet.publicKey &&
+			(!anchor || anchor.key === state.publicKey) &&
+			state.cents === packet.data.charge.cents &&
+			state.settlement ===
+				(state.status === "APPROVED_VOICE_MANDATE"
+					? "RELEASED"
+					: "ROLLED_BACK") &&
+			(await verify(
+				{ id: anchor?.id ?? packet.data.id, status: state.status, packet },
+				state.publicKey,
+			).catch(() => false));
+		if (controller.signal.aborted) return;
+		if (!valid) {
+			receiptResult.textContent =
+				"Invalid signature. Receipt download blocked.";
+			return;
+		}
 		receiptResult.textContent =
 			packet.data.charge.merchant +
 			" · " +
-			(state.settlement === "RELEASED" ? "Released" : "Rolled back");
+			(state.settlement === "RELEASED" ? "Released" : "Rolled back") +
+			" · Signature checked";
 		receiptDownload.hidden = false;
 		receiptDownload.onclick = () => download("decision.json", packet);
 	} catch {
@@ -138,6 +155,8 @@ function money(cents: number) {
 	});
 }
 function emptyPlate() {
+	document.body.classList.remove("held", "decided");
+	el("#limitBar").hidden = true;
 	el("#emptyPlate").hidden = false;
 	el("#readout").hidden = true;
 	badge("#status", "Idle");
@@ -151,6 +170,10 @@ function inspect(c: Charge, hold: Hold) {
 	el("#emptyPlate").hidden = true;
 	el("#readout").hidden = false;
 	const m = c.mandate;
+	document.body.classList.toggle("held", hold.settlement === "HELD");
+	document.body.classList.toggle("decided", hold.settlement !== "HELD");
+	el("#limitBar").hidden = !m;
+	if (m) el("#limitBar i").style.width = (100 * m.limit) / c.cents + "%";
 	el("#amount").textContent = money(c.cents);
 	el("#merchant").textContent = c.merchant;
 	el("#source").textContent = m
@@ -206,30 +229,6 @@ function inspect(c: Charge, hold: Hold) {
 		? "Circuit tripped"
 		: "Trip breaker [1]";
 }
-async function verify(hold: Hold, publicKey: string) {
-	const packet = hold.packet;
-	if (!packet) return false;
-	const decode = (value: string) =>
-		Uint8Array.from(atob(value), (c) => c.charCodeAt(0));
-	const der = publicKey.replace(/-----[^-]+-----|\s/g, "");
-	const key = await crypto.subtle.importKey(
-		"spki",
-		decode(der),
-		"Ed25519",
-		false,
-		["verify"],
-	);
-	return (
-		packet.data.id === hold.id &&
-		packet.data.action === hold.status &&
-		crypto.subtle.verify(
-			"Ed25519",
-			key,
-			decode(packet.signature),
-			new TextEncoder().encode(JSON.stringify(packet.data)),
-		)
-	);
-}
 function log(title: string, detail: string, hold?: Hold, publicKey?: string) {
 	audit.querySelector(".empty")?.remove();
 	const event = document.createElement("div");
@@ -244,19 +243,48 @@ function log(title: string, detail: string, hold?: Hold, publicKey?: string) {
 	body.append(heading, p);
 	event.append(time, body);
 	if (hold?.packet) {
+		event.classList.add("signed");
+		const proof = document.createElement("details");
+		proof.className = "proof";
+		const summary = document.createElement("summary");
+		summary.textContent = "Signed record · Ed25519";
+		proof.append(summary);
+		const data = hold.packet.data;
+		for (const [label, value] of [
+			["Transaction", data.id],
+			["Decision", data.action],
+			["Signed at", new Date(data.at).toISOString()],
+			["SHA-256 digest", data.digest],
+			["Signature", hold.packet.signature],
+		]) {
+			const row = document.createElement("p");
+			const key = document.createElement("strong");
+			key.textContent = label;
+			const code = document.createElement("code");
+			code.textContent = value;
+			row.append(key, code);
+			proof.append(row);
+		}
+		body.append(proof);
 		const save = document.createElement("button");
 		save.textContent =
 			hold.settlement === "RELEASED" ? "Download mandate" : "Download evidence";
-		save.onclick = () =>
-			download(hold.id + ".json", { ...hold.packet, publicKey });
 		const check = document.createElement("button");
 		check.textContent = "Verify Ed25519 Signature";
-		check.onclick = async () => {
+		const validate = async () => {
 			check.disabled = true;
 			const valid =
 				!!publicKey && (await verify(hold, publicKey).catch(() => false));
 			check.classList.toggle("verified", valid);
+			save.disabled = !valid;
+			event.classList.toggle("valid", valid);
 			check.textContent = valid ? "Signature verified" : "Invalid signature";
+			return valid;
+		};
+		check.onclick = validate;
+		save.onclick = async () => {
+			if (await validate())
+				download(hold.id + ".json", { ...hold.packet, publicKey });
 		};
 		event.append(check, save);
 	}
@@ -313,6 +341,7 @@ function stopMic() {
 	el("#listen").classList.remove("listening");
 }
 function reset() {
+	receiptKeys.clear();
 	menu = false;
 	showReceipt();
 	hotline.hidden = false;
@@ -471,6 +500,8 @@ function start(scene: Scene | "hotline") {
 		} else if (hold.packet) {
 			done = true;
 			hotline.hidden = false;
+			if (message.receipt && trustedKey)
+				receiptKeys.set(message.receipt, { key: trustedKey, id: hold.id });
 			showReceipt(message.receipt);
 			controls(false);
 			stopMic();
