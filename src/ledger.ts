@@ -67,6 +67,29 @@ export function dollars(cents: number) {
 	}).format(cents / 100);
 }
 
+function letters(text: string) {
+	return text
+		.normalize("NFKC")
+		.toLowerCase()
+		.replace(/[^a-z]/g, "");
+}
+
+export function phraseGuard(phrase: string) {
+	const words = phrase.split(/\s+/).map(letters).filter(Boolean);
+	const pairs = words.slice(1).map((word, i) => words[i] + word);
+	return (text: string) => {
+		const value = letters(text);
+		return (
+			text
+				.normalize("NFKC")
+				.toLowerCase()
+				.split(/[^a-z]+/)
+				.some((word) => words.includes(word)) ||
+			pairs.some((pair) => value.includes(pair))
+		);
+	};
+}
+
 export class Ledger {
 	readonly #keys = generateKeyPairSync("ed25519");
 	readonly publicKey = this.#keys.publicKey
@@ -78,6 +101,7 @@ export class Ledger {
 	readonly #cards = new Set<string>();
 	readonly #revoked = new Set<string>();
 	readonly #pass: Buffer;
+	readonly containsPassphrase: (text: string) => boolean;
 	readonly #clock: () => number;
 	readonly #sign: (key: KeyObject, value: Evidence) => string;
 
@@ -85,6 +109,7 @@ export class Ledger {
 		if (!passphrase.trim()) throw Error("Missing passphrase");
 		this.#clock = clock;
 		this.#pass = hash(passphrase);
+		this.containsPassphrase = phraseGuard(passphrase);
 		this.#sign = signer;
 	}
 	example(scene: Scene): Charge {
