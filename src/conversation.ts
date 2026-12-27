@@ -31,6 +31,7 @@ export function conversation(
 	let menu: Menu | undefined;
 	let confirming = false;
 	let previous: Topic | undefined;
+	const history: string[] = [];
 	let speaking: AbortController | undefined;
 	let speech: NodeJS.Timeout | undefined;
 	let timeout = setTimeout(stop, 10000);
@@ -155,23 +156,25 @@ export function conversation(
 		)
 			return stop();
 		cancel();
-		const text =
-			frame.type === "dtmf"
-				? "freeze"
-				: (frame.voicePrompt ?? "")
-						.trim()
-						.toLowerCase()
-						.replace(/[.!?]+$/, "");
+		const utterance =
+			frame.type === "dtmf" ? "freeze" : (frame.voicePrompt ?? "").trim();
+		const text = utterance.toLowerCase().replace(/[.!?]+$/, "");
 		const kind = intent(text);
-		if (kind === "freeze_now") {
+		function freeze() {
 			ledger.record(id, "Caller: freeze");
 			ledger.freeze(id);
-		} else if (!confirming && kind === "request_approval") {
+		}
+		function verify() {
 			ledger.record(id, "Caller: request approval");
 			confirming = true;
 			say(
 				"To approve this payment, say your passphrase. You can still say freeze.",
 			);
+		}
+		if (kind === "freeze_now") {
+			freeze();
+		} else if (!confirming && kind === "request_approval") {
+			verify();
 		} else if (confirming) {
 			ledger.record(id, "Caller: passphrase withheld");
 			await ledger.approve(id, text, randomUUID());
@@ -179,12 +182,17 @@ export function conversation(
 				say("Passphrase did not match. One attempt left.");
 		} else {
 			ledger.record(id, "Caller: context request");
-			const answer = brain.plan(text, current.charge, previous);
+			const answer = brain.plan(utterance, current.charge, previous, {
+				history,
+				sensitive: (value) => ledger.containsPassphrase(value),
+			});
 			previous = answer.topic;
 			const controller = new AbortController();
 			speaking = controller;
-			await answer.speak(controller.signal, send);
+			const proposal = await answer.speak(controller.signal, send);
 			if (controller.signal.aborted) return;
+			if (proposal === "freeze_now") freeze();
+			if (proposal === "request_approval") verify();
 		}
 		const result = ledger.get(id);
 		if (result.packet) {
