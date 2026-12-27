@@ -40,6 +40,7 @@
  </div>
  <button type="button" id="hotline"><svg aria-hidden="true"><use href="#phone"/></svg>Inbound hotline rehearsal</button>
  <button type="button" id="hangup" hidden>Hang up</button>
+ <a id="portable" download="Agent911.html" href="/Agent911.html"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Offline walkthrough</a>
  <div class="grille" aria-hidden="true"></div>
 </section>
 <div class="instruments">
@@ -59,6 +60,7 @@
   <div><span class="label" id="field"></span><b id="detail"></b></div>
   <div><span class="label" id="metric"></span><b id="delta"></b></div>
  </div>
+ <div id="limitBar" hidden aria-hidden="true"><i></i></div>
  <div id="stamp" class="label"></div>
  </div>
 </section>
@@ -74,6 +76,7 @@
   <button type="button" id="keypad">DTMF 1</button>
  </div>
  <form><button type="button" id="listen" aria-label="Speak" title="Use on-device speech recognition"><svg aria-hidden="true"><use href="#mic"/></svg></button><input aria-label="Voice prompt" autocomplete="off" maxlength="200" placeholder="Ask about this charge…"><button type="submit" id="send">Send</button></form>
+ <a class="review" href="#audit">Review signed evidence <span aria-hidden="true">↓</span></a>
  <div id="notice" role="status"></div>
 </section>
 </div>

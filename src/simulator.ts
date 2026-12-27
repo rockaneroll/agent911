@@ -7,7 +7,12 @@ import { createRelay } from "./relay.ts";
 export function simulator(menuTimeout = 30000) {
 	const phrase = "blue harbor";
 	const hotline = new Hotline(phrase, "local");
+	const tour = readFileSync("dist/Agent911.html");
 	const assets = new Map([
+		[
+			"/signature.js",
+			{ type: "text/javascript", data: readFileSync("dist/src/signature.js") },
+		],
 		[
 			"/",
 			{
@@ -67,6 +72,15 @@ export function simulator(menuTimeout = 30000) {
 		},
 		page(req, res) {
 			if (req.url?.startsWith("/demo/")) return hotline.read(req, res);
+			if (req.url === "/Agent911.html" && req.method === "GET")
+				return res
+					.writeHead(200, {
+						"Content-Type": "text/html; charset=utf-8",
+						"Content-Disposition": 'attachment; filename="Agent911.html"',
+						"Cache-Control": "no-store",
+						"X-Content-Type-Options": "nosniff",
+					})
+					.end(tour);
 			const asset = assets.get(req.url ?? "");
 			if (!asset || req.method !== "GET") return res.writeHead(404).end();
 			res

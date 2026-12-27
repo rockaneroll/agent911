@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "biome lint --diagnostic-level=warn .",
     "test": "node --test --test-timeout=10000 tests/*.test.ts",
-    "build": "tsc --project tsconfig.build.json",
+    "build": "tsc --project tsconfig.build.json && node dist/scripts/walkthrough.js",
     "hygiene:check": "node scripts/hygiene.ts",
     "check": "node scripts/check.ts",
     "start": "npm run build && node dist/src/simulator.js",
