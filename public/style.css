@@ -39,7 +39,7 @@ button:active:enabled{transform:translateY(2px);box-shadow:var(--groove)}
 .symbols{position:absolute;width:0;height:0}
 svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 main{width:min(1176px,calc(100% - 64px));margin:40px auto 56px;background:var(--chassis);border-radius:12px;box-shadow:0 0 0 1px #0004,inset 0 -2px 2px white,0 5px 0 #b9b9b2,0 7px 4px #24242133,0 24px 40px #1a1b1526}
-header,h1,.row,h2,.amount,.keyline,.timebar,.timing>div,footer{display:flex;align-items:center;gap:8px}
+header,h1,.row,h2,.amount,.keyline,.timing>div,footer{display:flex;align-items:center;gap:8px}
 header{background:var(--bezel);color:white;border-radius:12px 12px 0 0;min-height:80px;padding:16px 32px;gap:16px;border-bottom:3px solid #10120f;box-shadow:inset 0 2px #ffffff28,0 2px 0 white}
 h1{font-size:var(--title);font-weight:720;letter-spacing:-.055em;line-height:1}
 h1 svg{fill:currentColor;stroke:none;width:32px;height:32px}
@@ -64,11 +64,21 @@ h2>span:first-child{font-family:var(--mono);padding:3px 5px;border:1px solid var
 #scenarios button.active .detent{background:#fff;box-shadow:inset 0 1px 2px #2226}
 .grille{margin:auto 0 0;display:grid;grid-template-columns:repeat(24,1fr);gap:6px 0;justify-items:center;padding:8px 0}
 .grille i{width:4px;height:4px;background:#575851;border-radius:50%;box-shadow:inset 0 1px 1px #191a15,0 1px white}
-.timebar,.timing>div,.amount,footer{justify-content:space-between}
-.timebar{color:var(--secondary)}
+.timing>div,.amount,footer{justify-content:space-between}
 time,.timing b,#amount,.readings b,.phrase{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .plate,.voice{background:var(--well);border:1px solid #a6a79f;box-shadow:var(--groove);border-radius:10px;padding:24px}
 .plate{background:#e2e5da}
+#emptyPlate{padding-top:24px}
+#emptyPlate strong{font-size:var(--title);line-height:1.25;letter-spacing:-.04em}
+#emptyPlate .row{justify-content:space-between;color:var(--secondary)}
+.circuit{margin:16px 0 12px;color:var(--edge);padding:8px 0}
+.circuit svg{display:block;width:100%;height:32px}
+.circuit circle{fill:#e2e5da}
+#hint{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#e2e5da;border-left:3px solid var(--pine);padding:8px 12px}
+#hint[hidden]{display:none}
+#hint .label{margin-left:auto;color:var(--pine)}
+footer a{color:var(--ink);text-underline-offset:3px}
+#hotline:target{outline:2px solid var(--pine);outline-offset:3px}
 .plate>.row,.voice>.row,.log>.row{justify-content:space-between}
 .badge{padding:4px 8px;border:1px solid var(--edge);border-radius:3px}
 #status.warn{color:white;background:var(--trip);border-color:#8f2909}
@@ -134,7 +144,7 @@ details p{margin-top:8px}
  .bank:first-child{grid-column:1/-1;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:8px 16px}
  #scenarios{grid-column:1/-1;grid-template-columns:repeat(3,minmax(0,1fr))}
  #scenarios button{padding:8px 16px;min-height:72px;gap:8px}
- .product,.grille,.timebar{display:none}
+ .product,.grille{display:none}
  .plate,.voice{padding:16px}
  header{padding:16px;min-height:64px}
  .log,footer{margin:0 16px}
@@ -159,6 +169,11 @@ details p{margin-top:8px}
  .keyline strong{font-size:var(--copy)}
  .key-number{font-size:var(--small)}
  .instruments,.voice,.decision{gap:8px}
+ #emptyPlate{padding-top:12px}
+ #emptyPlate strong{font-size:var(--lead)}
+ #emptyPlate .row{letter-spacing:0}
+ .circuit{margin:4px 0 8px;padding:0}
+ .circuit svg{height:22px}
  .plate,.voice{padding:16px}
  #amount{font-size:var(--title)}
  #merchant{font-size:var(--copy)}
