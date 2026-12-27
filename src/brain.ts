@@ -8,9 +8,20 @@ const clean = (text: string) =>
 		.trim();
 
 const playback =
-	/\b(?:stop|pause|cancel|mute|quit) (?:the |your |this )?(?:talking|speaking|reading|for (?:a |one )?(?:second|moment|minute|now)|and listen|and wait|explaining|saying|voice|audio|playback|speech|explanation|narration|readout|message|announcement|recording)\b/;
-const withdraw =
-	/^(?:please )?(?:cancel (?:the |my )?(?:approval|verification)|go back|back out|never mind|dont approve|do not approve)(?: please)?$/;
+	/\b(?:stop|pause|cancel|mute|quit) (?:the |your |this |that )?(?:talking|speaking|reading|for (?:a |one )?(?:second|moment|minute|now)|and listen|and wait|explaining|saying|voice|sound|noise|audio|playback|speech|warning|alert|explanation|narration|readout|message|announcement|recording)\b/;
+const stopInquiry =
+	/^(?:please )?stop (?:please )?(?:(?:who|which|why|where|what|how|when)s?|tell me|i have a question)\b/;
+const withdrawal =
+	/\b(?:cancel (?:the |my |this |that )?(?:approval|verification)|go back|back out|never mind|dont approve|do not approve)\b/;
+function withdrawOnly(words: string) {
+	return (
+		withdrawal.test(words) &&
+		!words
+			.replace(withdrawal, "")
+			.replace(/\b(?:please|now)\b/g, "")
+			.trim()
+	);
+}
 
 export function intent(text: string) {
 	const words = clean(text);
@@ -26,24 +37,43 @@ export function intent(text: string) {
 			"$1, ",
 		)
 		.split(/[.,?!;]+/)
-		.map(clean)
-		.flatMap((part) => {
+		.flatMap((clause) => {
+			const part = clean(clause);
+			if (!playback.test(part)) {
+				const ordered = part.split(/ (?:and )?then /);
+				return withdrawOnly(ordered[0]) ? ordered : [part];
+			}
+			// A refusal to approve applies to approval alone. Check the remaining
+			// words for a separate freeze request, including its own negation.
+			const remaining = part
+				.replace(withdrawal, " ")
+				.replace(/ +/g, " ")
+				.trim();
 			if (
-				!playback.test(part) ||
-				/\b(not|dont|never|if|said|explain|how|what|why|should)\b/.test(part)
+				/\b(not|dont|never|if|said|say|explain|how|whats?|why|should|about|meaning|means)\b/.test(
+					remaining,
+				) ||
+				/["“‘]|(?:^|\s)'/.test(clause)
 			)
 				return [part];
-			return part.split(
-				/ (?:and (?:then )?|then )(?=(?:please )?(?:freeze|block|revoke|stop|cancel|pause|mute|quit|kill|trip|trigger)\b)/,
-			);
+			// Split coordinated commands first. A reader can also quote a command.
+			return remaining
+				.split(
+					/ (?:and (?:then )?|then )(?=(?:please )?(?:freeze|block|revoke|stop|cancel|pause|mute|quit|kill|trip|trigger)\b)/,
+				)
+				.flatMap((piece) =>
+					/\b(?:saying|aloud)\b/.test(piece)
+						? [piece]
+						: piece.split(playback).map((fragment) => fragment.trim()),
+				);
 		});
 	for (const command of clauses) {
 		if (
-			command === "stop" &&
-			/^stop (?:who|which|why|where|what|how|tell me)\b/.test(words)
+			stopInquiry.test(command) ||
+			(/^(?:please )?stop$/.test(command) && stopInquiry.test(words))
 		)
 			continue;
-		if (playback.test(command) || withdraw.test(command)) continue;
+		if (playback.test(command) || withdrawOnly(command)) continue;
 		if (
 			/\b(?:not|dont|never|shouldnt|cannot|didnt|wouldnt|said|say|meaning|means|explain|about|if)\b/.test(
 				command,
@@ -120,12 +150,15 @@ export function routeTurn(text: string, confirming: boolean) {
 	const words = clean(text);
 	const action = intent(text);
 	if (action !== "answer_context") return action;
-	if (withdraw.test(words)) return "withdraw";
+	if (withdrawOnly(words)) return "withdraw";
+	if (playback.test(words) && withdrawal.test(words)) return "withdraw_paused";
 	const asks =
-		/\b(?:who|what|why|where|when|which|how|tell me|explain|remind me|repeat|show me|did i|have i|is it|is this|was this|can i|could i|(?:can|could|would|will) you (?:please )?(?:tell|confirm|check|repeat|explain|remind|show|clarify|give|say|read)|may i)\b/.test(
+		directQuestion.test(words) ||
+		/\b(?:(?:who|what|why|where|when|which|how)s?|tell me|explain|remind me|repeat|show me|did i|have i|is it|is this|was this|can i|could i|(?:can|could|would|will) you (?:please )?(?:tell|confirm|check|repeat|explain|remind|show|clarify|give|say|read)|may i)\b/.test(
 			words,
 		);
-	if (playback.test(words)) return asks ? "local_answer" : "pause";
+	if (playback.test(words) || stopInquiry.test(words))
+		return asks ? "local_answer" : "pause";
 	if (
 		!words ||
 		/^(?:please )?(?:pause|wait|hold on|one moment|give me a second|be quiet|quiet|shush)(?: please)?$/.test(

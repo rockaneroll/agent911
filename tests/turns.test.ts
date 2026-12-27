@@ -239,3 +239,203 @@ test("either order of then preserves the breaker command", async (t) => {
 		assert.equal((await turn(words)).hold.status, "REVOKED_CIRCUIT_BREAKER");
 	}
 });
+
+test("spoken contractions and short questions preserve verification without punctuation", async (t) => {
+	const { turn, requests } = await connect(t);
+	await turn("approve");
+	for (const [words, fact] of [
+		["Who's the merchant", /Meridian Air/],
+		["What’s the spending cap", /250/],
+		["Whos charging me", /Meridian Air/],
+		["Whats the amount", /850/],
+		["How far over the limit", /600/],
+		["Who's the agent", /Voyager/],
+		["What's my billing history", /No prior bookings/],
+		["Stop, what's the total", /850/],
+	] as const) {
+		const result = await turn(words);
+		assert.equal(result.hold.attempts, 0, words);
+		assert.ok(result.confirming, words);
+		assert.match(result.reply, fact);
+	}
+	assert.equal((await turn(secret)).hold.settlement, "RELEASED");
+	assert.deepEqual(requests, []);
+});
+
+test("sound controls only silence speech and preserve a prior wrong attempt", async (t) => {
+	const { turn, ledger, requests } = await connect(t);
+	for (const words of [
+		"Stop the sound",
+		"Please stop that audio",
+		"Stop the voice playback",
+		"Stop the warning",
+		"Stop reading the alert",
+	]) {
+		const r = await turn(words);
+		assert.equal(r.hold.settlement, "HELD", words);
+		assert.equal(r.reply, "", words);
+	}
+	await turn("approve");
+	await turn("wrong phrase");
+	for (const words of [
+		"Mute the sound",
+		"Stop this announcement",
+		"What's the total",
+	]) {
+		const r = await turn(words);
+		assert.equal(r.hold.attempts, 1, words);
+		assert.equal(r.hold.settlement, "HELD");
+	}
+	assert.equal(ledger.blocked("Meridian Air"), false);
+	assert.equal((await turn("wrong again")).hold.status, "EXPIRED_FAIL_CLOSED");
+	assert.deepEqual(requests, []);
+});
+
+test("adjacent playback and payment requests keep an explicit emergency action", async (t) => {
+	for (const words of [
+		"Stop talking please freeze this payment",
+		"Stop speaking freeze it",
+		"Stop the sound please revoke the mandate",
+		"Freeze the payment please stop talking",
+		"Stop the audio and then block this charge",
+		"Please stop the warning now freeze the payment",
+	]) {
+		const { turn, ledger, requests } = await connect(t);
+		await turn("approve");
+		const r = await turn(words);
+		assert.equal(r.hold.status, "REVOKED_CIRCUIT_BREAKER", words);
+		assert.equal(r.hold.settlement, "ROLLED_BACK");
+		assert.equal(r.hold.attempts, 0);
+		assert.ok(r.hold.packet && verifyPacket(r.hold.packet, ledger.publicKey));
+		assert.deepEqual(requests, []);
+	}
+});
+
+test("speech controls never turn quoted, negative or hypothetical actions into consent", async (t) => {
+	const { turn, requests } = await connect(t);
+	await turn("approve");
+	for (const words of [
+		"Stop talking please don't freeze this",
+		"Stop speaking about how to freeze it",
+		"Stop talking if I say freeze",
+		"Stop saying freeze the payment",
+		"Stop reading 'freeze the payment' aloud",
+		"Stop the audio and explain what freeze means",
+		"Don't freeze the payment just stop talking",
+		"Cancel the approval and stop talking",
+	]) {
+		const r = await turn(words);
+		assert.equal(r.hold.settlement, "HELD", words);
+		assert.equal(r.hold.attempts, 0);
+	}
+	assert.deepEqual(requests, []);
+});
+
+test("a stop followed by a question stays conversational with or without a comma", async (t) => {
+	const { turn, requests } = await connect(t);
+	await turn("approve");
+	for (const phrase of [
+		"Stop who's the merchant",
+		"Stop which agent triggered this",
+		"Please stop, what is the amount",
+		"Stop the noise",
+		"Stop reading freeze the payment aloud",
+	]) {
+		const r = await turn(phrase);
+		assert.equal(r.hold.settlement, "HELD", phrase);
+		assert.equal(r.hold.attempts, 0, phrase);
+	}
+	const r = await turn("Stop reading the message and freeze everything");
+	assert.equal(r.hold.status, "REVOKED_CIRCUIT_BREAKER");
+	assert.deepEqual(requests, []);
+});
+
+test("withdrawing while pausing clears confirmation and keeps the old failure count", async (t) => {
+	for (const words of [
+		"Cancel the approval and stop talking",
+		"Stop talking and cancel the approval",
+		"Don't approve and stop talking",
+		"Please stop the sound then cancel verification",
+		"Stop speaking, do not approve",
+	]) {
+		const { turn, requests } = await connect(t);
+		await turn("approve");
+		await turn("wrong phrase");
+		const paused = await turn(words);
+		assert.equal(paused.confirming, false, words);
+		assert.equal(paused.hold.settlement, "HELD");
+		assert.equal(paused.reply, "");
+		assert.equal(paused.hold.attempts, 1);
+		const stale = await turn(secret);
+		assert.equal(stale.hold.settlement, "HELD");
+		assert.equal(stale.confirming, false);
+		assert.equal(stale.hold.attempts, 1);
+		assert.ok(!JSON.stringify(requests).includes(secret));
+		assert.equal((await turn("approve")).confirming, true);
+		assert.equal((await turn(secret)).hold.settlement, "RELEASED");
+	}
+});
+test("a clear emergency command takes precedence over withdrawing and pausing", async (t) => {
+	const { turn } = await connect(t);
+	await turn("approve");
+	const result = await turn(
+		"Stop talking and cancel approval. Freeze the payment!",
+	);
+	assert.equal(result.hold.status, "REVOKED_CIRCUIT_BREAKER");
+	assert.equal(result.hold.settlement, "ROLLED_BACK");
+});
+
+test("politeness and timing words do not keep a withdrawn approval armed", async (t) => {
+	for (const words of [
+		"Cancel the approval and please stop talking",
+		"Stop the sound now and cancel approval",
+		"Please stop talking and please cancel my approval now",
+		"Do not approve and please stop the audio",
+		"Stop talking for a second and back out",
+	]) {
+		const { turn } = await connect(t);
+		await turn("approve");
+		const r = await turn(words);
+		assert.equal(r.confirming, false, words);
+		assert.equal(r.reply, "", words);
+		assert.equal((await turn(secret)).hold.settlement, "HELD", words);
+	}
+});
+test("negating approval does not negate an independent emergency instruction", async (t) => {
+	for (const words of [
+		"Don't approve and stop talking then freeze this payment",
+		"Do not approve and stop the sound then please revoke the mandate",
+		"Stop speaking and don't approve then block this charge",
+		"Freeze the payment and stop talking and don't approve",
+	]) {
+		const { turn } = await connect(t);
+		await turn("approve");
+		const r = await turn(words);
+		assert.equal(r.hold.settlement, "ROLLED_BACK", words);
+		assert.equal(r.hold.status, "REVOKED_CIRCUIT_BREAKER", words);
+	}
+});
+test("a separate negative freeze command remains negative after withdrawal", async (t) => {
+	for (const words of [
+		"Don't approve and stop talking then don't freeze this payment",
+		"Stop the audio and cancel approval but do not block the card",
+	]) {
+		const { turn } = await connect(t);
+		await turn("approve");
+		const r = await turn(words);
+		assert.equal(r.hold.settlement, "HELD", words);
+		assert.equal(r.confirming, false, words);
+	}
+});
+test("a pause before a separate withdrawal still allows a later explicit freeze", async (t) => {
+	for (const words of [
+		"Stop talking, don't approve then freeze this payment",
+		"Stop the sound. Back out then freeze this payment",
+		"Stop the warning, do not approve then block this card",
+	]) {
+		const { turn } = await connect(t);
+		await turn("approve");
+		const r = await turn(words);
+		assert.equal(r.hold.status, "REVOKED_CIRCUIT_BREAKER", words);
+	}
+});

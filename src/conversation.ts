@@ -189,7 +189,8 @@ export function conversation(
 		}
 		if (kind === "freeze_now") {
 			freeze();
-		} else if (kind === "pause") {
+		} else if (kind === "pause" || kind === "withdraw_paused") {
+			if (kind === "withdraw_paused") confirming = false;
 			ledger.record(id, "Caller: interrupted");
 			if (simulation) emit({ type: "paused" });
 		} else if (kind === "withdraw") {
