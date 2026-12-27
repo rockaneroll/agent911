@@ -5,6 +5,7 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
+import { buildGuides } from "./guides.ts";
 
 // Only explicitly selected browser assets may enter the deployment artifact.
 const site = "dist/site/";
@@ -64,6 +65,7 @@ const html = read("public/index.html")
 		"</main>",
 		`</main>
  <aside class="site-info"><span>Fictional payments only. Decisions are signed in this tab. No real calls or transfers.</span>
- <a href="https://github.com/rockaneroll/agent911">Source on GitHub ↗</a></aside>`,
+ <nav><a href="./docs/">Documentation</a> <a href="https://github.com/rockaneroll/agent911">Source on GitHub ↗</a></nav></aside>`,
 	);
 write("index.html", html);
+buildGuides(site);

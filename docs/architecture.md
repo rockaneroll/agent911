@@ -34,11 +34,13 @@ flowchart TD
 
 **Inbound.** [The hotline](../src/inbound.ts) accepts only inbound requests for its configured number. A reservation lasts 30 seconds. The signed WebSocket setup consumes the grant for that call ID. The interruptible menu then allows 30 seconds to select a scenario. A final voice turn or DTMF selects the case and allocates a fresh ledger, signing key and transaction ID. Each simulated call is isolated. A disconnect before selection closes the menu without creating a payment.
 
-**Browser.** [Mission Control](../src/simulator.ts) runs a separate loopback server. It sends local setup, prompt, interrupt and digit frames through the same conversation logic. Simulator-only state and cancellation frames stay off live sockets. The **Inbound hotline rehearsal** reserves a synthetic call, binds a one-use grant and reuses the inbound menu. Menu digits 1, 2 and 3 select a scenario. After selection, 1 trips the breaker. The local receipt form reads the same status and evidence routes using a Bearer header. The browser never places a call or connects to an external model.
+**Local server.** [Mission Control](../src/simulator.ts) runs a separate loopback server. It sends local setup, prompt, interrupt and digit frames through the same conversation logic. Simulator-only state and cancellation frames stay off live sockets. The **Inbound hotline rehearsal** reserves a synthetic call, binds a one-use grant and reuses the inbound menu. Menu digits 1, 2 and 3 select a scenario. After selection, 1 trips the breaker. The local receipt form reads the same status and evidence routes using a Bearer header. The browser never places a call or connects to an external model.
+
+**Public browser simulator.** [The browser adapter](../src/preview.ts) runs the conversation and scenario logic directly in the tab. It replaces the server ledger with a rehearsal of the same decisions. A fresh, non-exportable Ed25519 signing key signs each session's examples. The practice phrase is public. A valid signature demonstrates integrity within the rehearsal and cannot authenticate a caller or authorize real spending. Receipt lookup lasts up to ten minutes in the same tab and clears on reset or reload. The static site exposes no call, receipt or payment endpoints.
 
 ## Speech and authority
 
-[The orchestrator](../src/conversation.ts) streams interruptible text and handles a caller interruption by cancelling the queued greeting and aborting active generation through an `AbortController`. Interim recognition cannot authorize a charge. The [dialogue module](../src/brain.ts) classifies each completed turn locally.
+[The orchestrator](../src/conversation.ts) streams interruptible text and handles a caller interruption by cancelling the queued greeting and aborting active generation through an `AbortController`. Interim recognition cannot authorize a charge. The [dialogue module](../src/dialogue.ts) classifies each completed turn locally.
 
 | Intent | Result |
 | --- | --- |
