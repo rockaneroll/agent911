@@ -2,7 +2,7 @@
 
 A stolen card, a forgotten trial or a hijacked shopping agent can move money before the owner sees a yes-or-no text alert. Agent911, the KarPak × DoWhat safety layer, holds the charge and calls through Twilio ConversationRelay so the owner can interrupt, question the amount and trigger a **Reverse Circuit Breaker** or confirm a **Voice-Signed Mandate** with a passphrase.
 
-[Architecture and trust boundaries](docs/architecture.md) · [Demo script](docs/demo-script.md) · [Apache-2.0](LICENSE)
+[Architecture and trust boundaries](docs/architecture.md) · [Judge access](docs/judge-access.md) · [Demo script](docs/demo-script.md) · [Submission checklist](docs/submission-checklist.md) · [Apache-2.0](LICENSE)
 
 ## Try it offline
 
@@ -20,7 +20,14 @@ npm start
 
 Expect `v26.15.1`. Initial installation downloads the runtime, locked packages and Chromium. After installation the checks and browser simulator work offline, without credentials. On a minimal Linux system install the [Chromium system dependencies](https://playwright.dev/docs/browsers#install-system-dependencies) first.
 
-Open [Mission Control](http://127.0.0.1:9110). Choose **03 · Agent Pay**. During the first ten seconds, select **Which agent?** to interrupt, then say “No way, stop that right now!” or press **1**. In the audit log select **Verify Ed25519 Signature** and download the signed evidence.
+Open [Mission Control](http://127.0.0.1:9110) and select **Inbound hotline rehearsal**. The local menu places no call. Enable sound to hear the greeting, or follow the transcript.
+
+1. Say “three”, type it or press **3** to simulate an $850 Agent Pay booking. The three selector keys also start individual scenarios directly from standby.
+2. In the first ten seconds, interrupt with **Which agent?** Ask “How far over the limit?” Voyager tried to spend $600 more than its signed mandate allows.
+3. Say “No way, stop that right now!” or press **1** during the hold. The local ledger revokes the mandate, blocks the merchant and rolls back settlement.
+4. Select **Verify Ed25519 Signature** in the audit log. After a rehearsal, choose **Look up receipt** to read the decision with the private 12-digit code and download the signed packet.
+
+Use `npm run dry-run` to check the live listener with temporary local fixtures, including missing credentials and signed relay requests. The [judge access guide](docs/judge-access.md) covers the service template, TLS routes and private access options.
 
 | Scenario | Ask | Effect of Freeze |
 | --- | --- | --- |
@@ -38,8 +45,9 @@ The microphone requires local English recognition, permission and a supported br
 flowchart LR
   R[Risk interceptor] --> H[Pending hold]
   H --> C[Interruptible voice session]
-  C --> Q[Scoped context questions]
-  Q --> C
+  C --> Q[Caller question and held charge]
+  Q --> V[Validated reply or local fallback]
+  V --> C
   C -->|Freeze or fail closed| B[Block and roll back]
   C -->|Approve then verify| M[Voice-Signed Mandate]
   B --> E[Signed evidence]
@@ -88,7 +96,9 @@ The offline simulator always uses local dialogue. For either live mode, leave al
 | `LLM_API_KEY` | Credential for that provider |
 | `LLM_MODEL` | A streaming model ID supported by the selected API |
 
-Incomplete configuration keeps streaming disabled. Only selected question topics and fictional charge facts go to the model provider. The application handles commands and passphrase verification locally. Speech recognition on a live phone call still involves Twilio and its speech providers. See [data flow and failure behavior](docs/architecture.md).
+Incomplete configuration keeps streaming disabled. With a model enabled, the provider can answer the **caller’s question** from filtered wording, up to three recent questions and fictional charge facts. A constrained reply can propose a freeze or request verification. The deterministic controller checks the request, takes explicit freezes immediately and requires a separate passphrase turn for approval. Invalid replies or a 3.5-second timeout fall back to local answers.
+
+Passphrase turns stay out of model requests. The filter also withholds suspected credentials in ordinary questions. Keep personal information out of the demo. Live speech recognition involves Twilio and its speech providers. Review the [data flow and failure behavior](docs/architecture.md) before enabling a provider.
 
 ## Open core
 
