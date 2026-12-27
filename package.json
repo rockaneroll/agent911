@@ -15,6 +15,7 @@
     "hygiene:check": "node scripts/hygiene.ts",
     "check": "node scripts/check.ts",
     "start": "npm run build && node dist/src/simulator.js",
+    "dry-run": "node --test --test-timeout=10000 tests/deployment.test.ts tests/inbound.test.ts",
     "live": "npm run build && node dist/src/live.js"
   },
   "devDependencies": {

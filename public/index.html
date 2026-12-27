@@ -10,6 +10,7 @@
 </head>
 <body data-preview="DEMO_PREVIEW">
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<symbol id="phone" viewBox="0 0 24 24"><path d="M5 3h4l2 5-3 2a14 14 0 0 0 6 6l2-3 5 2v4q0 2-2 2A18 18 0 0 1 3 5q0-2 2-2Z"/></symbol>
 <symbol id="reset-icon" viewBox="0 0 24 24"><path d="M3 4v6h6M4 10a8.5 8.5 0 1 1 .9 7"/></symbol>
 <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3z M16 8q4 4 0 8M19 5q7 7 0 14"/></symbol>
 <symbol id="muted" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 10l5 5m0-5-5 5"/></symbol>
@@ -37,6 +38,8 @@
   <button type="button" data-scene="renewal" aria-label="Auto-renewal"><span class="row"><b class="key-number">02</b><svg aria-hidden="true"><use href="#repeat"/></svg><i class="detent"></i></span><span class="keyline">Stealth renewal <strong>$199</strong></span></button>
   <button type="button" data-scene="agent" aria-label="Agent Pay"><span class="row"><b class="key-number">03</b><svg aria-hidden="true"><use href="#route"/></svg><i class="detent"></i></span><span class="keyline">Agent Pay <strong>$850</strong></span></button>
  </div>
+ <button type="button" id="hotline"><svg aria-hidden="true"><use href="#phone"/></svg>Inbound hotline rehearsal</button>
+ <button type="button" id="hangup" hidden>Hang up</button>
  <div class="grille" aria-hidden="true"></div>
  <div class="label timebar">Local unit <time id="clock"></time></div>
 </section>
@@ -80,6 +83,15 @@
  <div class="timing"><div>Interrupt <b id="interruptTime"></b></div><div>Breaker <b id="latency"></b></div></div>
 </section>
 </div>
+<section class="receipt" hidden>
+ <h2 class="label">Local receipt</h2>
+ <form id="receiptForm">
+  <input id="receiptCode" aria-label="12-digit receipt code" autocomplete="off" inputmode="numeric" maxlength="12">
+  <button type="submit" id="lookup">Look up receipt</button>
+  <button type="button" id="receiptDownload" hidden>Download receipt</button>
+ </form>
+ <p id="receiptResult" role="status"></p>
+</section>
 <section class="log">
  <div class="row"><h2 class="label">Audit log <span id="count"></span></h2><span id="settlement" class="label"></span></div>
  <div id="audit" aria-live="polite"></div>

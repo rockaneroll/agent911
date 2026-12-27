@@ -195,3 +195,13 @@ details p{margin-top:8px}
  #wave.speaking rect{animation:none}
  button{transition:none}
 }
+button[hidden],.receipt[hidden]{display:none}
+#hotline,#hangup{grid-column:1/-1;padding:10px 8px;color:var(--pine);border-color:var(--pine)}
+#hangup{color:var(--ink);border-color:var(--edge)}
+#hotline:disabled{color:var(--secondary);border-color:var(--edge);box-shadow:none;background:var(--chassis)}
+.receipt{margin:0 32px;border-top:1px solid var(--line);padding:16px 0;display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+#receiptForm{flex-wrap:wrap;flex:1 1 440px}
+#receiptCode{font:600 var(--copy) var(--mono);letter-spacing:.08em;min-width:148px}
+#receiptResult{color:var(--secondary)}
+@media(max-width:1080px){.receipt{margin:0 16px}}
+@media(max-width:720px){#receiptForm button{flex:auto}}

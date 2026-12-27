@@ -9,6 +9,7 @@ export interface Target {
 }
 export interface Menu {
 	receipt: string;
+	menuTimeout?: number;
 	select: (frame: Input) => Target | undefined;
 	close: () => void;
 }
@@ -49,7 +50,13 @@ export function conversation(
 		const { ledger, id } = target;
 		const hold = ledger.get(id);
 		if (simulation)
-			emit({ type: "state", hold, publicKey: ledger.publicKey, confirming });
+			emit({
+				type: "state",
+				hold,
+				publicKey: ledger.publicKey,
+				confirming,
+				receipt: hold.packet ? menu?.receipt : undefined,
+			});
 		if (hold.settlement !== "HELD") {
 			clearTimeout(timeout);
 			timeout = setTimeout(stop, simulation ? 1000 : menu ? 24000 : 12000);
@@ -84,6 +91,7 @@ export function conversation(
 					hold,
 					publicKey: ledger.publicKey,
 					confirming: false,
+					receipt: hold.packet ? menu?.receipt : undefined,
 				});
 		}
 		ws.close();
@@ -120,7 +128,11 @@ export function conversation(
 			if ("select" in resolved) {
 				menu = resolved;
 				clearTimeout(timeout);
-				timeout = setTimeout(stop, 30000);
+				timeout = setTimeout(() => {
+					if (simulation) emit({ type: "menuTimeout" });
+					stop();
+				}, menu.menuTimeout ?? 30000);
+				if (simulation) emit({ type: "menu" });
 				choices();
 				return;
 			}
