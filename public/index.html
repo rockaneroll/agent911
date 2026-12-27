@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/app.js"></script>
 </head>
-<body data-preview="DEMO_PREVIEW">
+<body data-phrase="DEMO_PHRASE">
 <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
 <symbol id="phone" viewBox="0 0 24 24"><path d="M5 3h4l2 5-3 2a14 14 0 0 0 6 6l2-3 5 2v4q0 2-2 2A18 18 0 0 1 3 5q0-2 2-2Z"/></symbol>
 <symbol id="reset-icon" viewBox="0 0 24 24"><path d="M3 4v6h6M4 10a8.5 8.5 0 1 1 .9 7"/></symbol>
@@ -41,11 +41,18 @@
  <button type="button" id="hotline"><svg aria-hidden="true"><use href="#phone"/></svg>Inbound hotline rehearsal</button>
  <button type="button" id="hangup" hidden>Hang up</button>
  <div class="grille" aria-hidden="true"></div>
- <div class="label timebar">Local unit <time id="clock"></time></div>
 </section>
 <div class="instruments">
 <section class="plate">
  <div class="row"><h2 class="label"><span>B</span> Charge inspection</h2><span id="status"></span></div>
+ <div id="emptyPlate">
+  <strong>No payment on hold</strong>
+  <div class="circuit" aria-hidden="true">
+   <svg aria-hidden="true" viewBox="0 0 480 32" preserveAspectRatio="none"><path d="M4 22h190m46 0h45m-93 0 41-17m52 17h191"/><path d="M4 17v10m472-10v10M64 18v8m352-8v8M123 18v8m234-8v8"/><circle cx="191" cy="22" r="4"/><circle cx="240" cy="22" r="4"/></svg>
+  </div>
+  <div class="row label"><span>Hold</span><span>Verify by voice</span><span>Approve or freeze</span></div>
+ </div>
+ <div id="readout" hidden>
  <div class="amount"><strong id="amount"></strong><b id="merchant"></b></div>
  <div class="readings">
   <div><span class="label">Source</span><b id="source"></b></div>
@@ -53,16 +60,17 @@
   <div><span class="label" id="metric"></span><b id="delta"></b></div>
  </div>
  <div id="stamp" class="label"></div>
+ </div>
 </section>
 <section class="voice">
  <div class="row"><h2 class="label">Voice relay</h2><div class="row label"><span id="speaking"></span><span id="call"></span></div></div>
  <div class="monitor"><svg id="wave" aria-hidden="true" viewBox="0 0 600 82" preserveAspectRatio="none"><line x1="8" x2="592" y1="41" y2="41"/></svg></div>
  <div id="transcript" aria-live="polite"></div>
- <div id="hint" hidden><span>Demo passphrase</span> <b class="phrase"></b></div>
+ <div id="hint" hidden><span>Demo passphrase</span> <b class="phrase"></b> <span class="label">Demo only</span></div>
  <div class="quick">
   <button type="button" id="question">Which agent?</button>
   <button type="button" id="fraud">Stop it, that's fraud!</button>
-  <button type="button" id="request">Approve</button>
+  <button type="button" id="risk">Why flagged?</button>
   <button type="button" id="keypad">DTMF 1</button>
  </div>
  <form><button type="button" id="listen" aria-label="Speak" title="Use on-device speech recognition"><svg aria-hidden="true"><use href="#mic"/></svg></button><input aria-label="Voice prompt" autocomplete="off" maxlength="200" placeholder="Ask about this charge…"><button type="submit" id="send">Send</button></form>
@@ -80,7 +88,7 @@
   <button type="button" id="interrupt"><svg aria-hidden="true"><use href="#pause"/></svg>Interrupt</button>
   <button type="button" id="approve"><svg aria-hidden="true"><use href="#check"/></svg>Approve</button>
  </div>
- <div class="timing"><div>Interrupt <b id="interruptTime"></b></div><div>Breaker <b id="latency"></b></div></div>
+ <div class="timing"><div>Audio stop <b id="interruptTime"></b></div><div>Breaker <b id="latency"></b></div></div>
 </section>
 </div>
 <section class="receipt" hidden>
@@ -97,8 +105,8 @@
  <div id="audit" aria-live="polite"></div>
 </section>
 <footer>
- <details><summary class="label">Judge inbound spec</summary>
- <p>This console runs offline. On an enabled demo line, say or press 1 for card fraud, 2 for renewal or 3 for Agent Pay. During a hold, press 1 to freeze. Keep the spoken receipt code private.</p>
+ <details><summary class="label">How to try the hotline</summary>
+ <p>Start the <a href="#hotline">inbound hotline rehearsal</a> to simulate a call on this device. No call is placed. Say or press 1 for card fraud, 2 for renewal or 3 for Agent Pay. During a hold, press 1 to freeze. Keep the spoken receipt code private.</p>
  <p>The timers show local interruption handling and the round trip to a signed freeze decision. The meter illustrates relay speech. No microphone audio is recorded by this console.</p>
  </details>
  <span class="label disclaimer">Simulated payments only</span>

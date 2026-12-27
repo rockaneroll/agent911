@@ -13,9 +13,6 @@ const wave = document.querySelector<SVGElement>("#wave");
 const svg = "http://www.w3.org/2000/svg";
 const audit = el("#audit");
 const scenarios = document.querySelectorAll<HTMLButtonElement>("[data-scene]");
-const preview: { charge: Charge; phrase: string } = JSON.parse(
-	decodeURIComponent(document.body.dataset.preview ?? ""),
-);
 let socket: WebSocket | undefined;
 let active = false;
 let menu = false;
@@ -97,6 +94,7 @@ function download(name: string, value: unknown) {
 
 let spoken = false;
 let confirming = false;
+let interrupted = false;
 let started: number | undefined;
 function elapsed(start: number) {
 	const ms = performance.now() - start;
@@ -128,14 +126,6 @@ for (let i = 0; i < 126; i++) {
 
 	wave?.append(bar);
 }
-function clock() {
-	return new Date().toISOString().slice(11, 19);
-}
-function updateTime() {
-	el("#clock").textContent = clock() + " UTC";
-}
-updateTime();
-setInterval(updateTime, 1000);
 function badge(id: string, text: string, tone = "") {
 	const label = el(id);
 	label.textContent = text;
@@ -147,7 +137,19 @@ function money(cents: number) {
 		currency: "USD",
 	});
 }
-function inspect(c: Charge, hold?: Hold) {
+function emptyPlate() {
+	el("#emptyPlate").hidden = false;
+	el("#readout").hidden = true;
+	badge("#status", "Idle");
+	el("#settlement").textContent = "Not started";
+	el("#freeze").classList.remove("tripped");
+	el("#freeze span").textContent = "Freeze";
+	el("#freeze small").textContent = "Trip breaker [1]";
+	el("#question").textContent = "Who charged me?";
+}
+function inspect(c: Charge, hold: Hold) {
+	el("#emptyPlate").hidden = true;
+	el("#readout").hidden = false;
 	const m = c.mandate;
 	el("#amount").textContent = money(c.cents);
 	el("#merchant").textContent = c.merchant;
@@ -172,20 +174,18 @@ function inspect(c: Charge, hold?: Hold) {
 		: c.card
 			? "None"
 			: "$0.00";
-	el("#settlement").textContent = hold
-		? {
-				HELD: "Pending settlement",
-				RELEASED: "Released",
-				ROLLED_BACK: "Rolled back",
-			}[hold.settlement]
-		: "Not started";
+	el("#settlement").textContent = {
+		HELD: "Pending settlement",
+		RELEASED: "Released",
+		ROLLED_BACK: "Rolled back",
+	}[hold.settlement];
 	el("#question").textContent = m
 		? "Which agent?"
 		: c.card
 			? "Which card?"
 			: "Billing history?";
 	const stamp = el("#stamp");
-	const tripped = hold?.settlement === "ROLLED_BACK";
+	const tripped = hold.settlement === "ROLLED_BACK";
 	stamp.classList.toggle("emboss", !!tripped);
 	stamp.textContent = tripped
 		? m
@@ -193,7 +193,7 @@ function inspect(c: Charge, hold?: Hold) {
 			: c.card
 				? "Circuit tripped · Card blocked"
 				: "Circuit tripped · Renewal blocked"
-		: hold?.settlement === "RELEASED"
+		: hold.settlement === "RELEASED"
 			? "Voice-Signed Mandate issued"
 			: m
 				? "Prompt injection · Signed limit exceeded"
@@ -235,7 +235,7 @@ function log(title: string, detail: string, hold?: Hold, publicKey?: string) {
 	const event = document.createElement("div");
 	event.className = "event";
 	const time = document.createElement("time");
-	time.textContent = clock();
+	time.textContent = new Date().toLocaleTimeString("en-GB");
 	const body = document.createElement("div");
 	const heading = document.createElement("b");
 	heading.textContent = title;
@@ -275,7 +275,7 @@ function controls(enabled: boolean) {
 	input.disabled = !enabled;
 	for (const button of scenarios) button.disabled = enabled;
 	el("#guidance").textContent = enabled
-		? "Ask about the charge or freeze it."
+		? "Ask a question or stop the payment."
 		: "Select a scenario to start a call.";
 }
 function flat() {
@@ -288,6 +288,7 @@ function silence() {
 	window.speechSynthesis?.cancel();
 }
 function speak(token: string) {
+	interrupted = false;
 	el("#speaking").textContent = "Speaking";
 	wave?.classList.add("speaking");
 	clearTimeout(ticker);
@@ -331,11 +332,10 @@ function reset() {
 	notice.textContent = "";
 	confirming = false;
 	el("#hint").hidden = true;
-	badge("#status", "Preview");
+	emptyPlate();
 	badge("#call", "Standby");
-	inspect(preview.charge);
 	transcript.textContent =
-		"Select a scenario to start a call. Interrupt me to ask about the charge, then freeze or approve it.";
+		"During a call, interrupt to ask about a charge. Say “freeze” or press 1 to stop it immediately.";
 
 	const p = document.createElement("div");
 	p.className = "empty";
@@ -346,32 +346,14 @@ function reset() {
 function start(scene: Scene | "hotline") {
 	if (active || hotline.disabled) return;
 	socket?.close();
+	confirming = false;
 	menu = false;
 	showReceipt();
 	hotline.disabled = true;
 	hotline.hidden = scene === "hotline";
 	hangup.hidden = scene !== "hotline";
 	el("#hint").hidden = true;
-	if (scene === "hotline") {
-		badge("#status", "No charge");
-		el("#freeze").classList.remove("tripped");
-		el("#freeze span").textContent = "Freeze";
-		el("#freeze small").textContent = "Trip breaker [1]";
-		el("#stamp").classList.remove("emboss");
-		for (const id of [
-			"#amount",
-			"#merchant",
-			"#source",
-			"#detail",
-			"#delta",
-			"#field",
-			"#metric",
-			"#stamp",
-		])
-			el(id).textContent = "—";
-		el("#settlement").textContent = "Not started";
-	}
-
+	emptyPlate();
 	resetTiming();
 	stopMic();
 	silence();
@@ -401,9 +383,11 @@ function start(scene: Scene | "hotline") {
 		el("#hint").hidden = true;
 		flat();
 		badge("#call", "Call unavailable", "danger");
-		badge("#status", connected ? "Disconnected" : "Preview", "danger");
-		if (!connected) inspect(preview.charge);
-		else el("#settlement").textContent = "Unconfirmed";
+		if (!connected) emptyPlate();
+		else {
+			badge("#status", "Disconnected", "danger");
+			el("#settlement").textContent = "Unconfirmed";
+		}
 		transcript.textContent =
 			"No approval received. Select a scenario to retry.";
 		log("Call unavailable", "Connection closed before a decision arrived.");
@@ -458,7 +442,9 @@ function start(scene: Scene | "hotline") {
 		inspect(hold.charge, hold);
 		confirming = message.confirming;
 		el("#hint").hidden = !confirming;
-		el("#hint b").textContent = preview.phrase;
+		el("#hint b").textContent = confirming
+			? (document.body.dataset.phrase ?? "")
+			: "";
 		if (hold.settlement === "HELD") {
 			if (!connected) {
 				trustedKey = message.publicKey;
@@ -470,9 +456,13 @@ function start(scene: Scene | "hotline") {
 			}
 			connected = true;
 			controls(true);
+			if (confirming) {
+				input.placeholder = "Enter demo passphrase…";
+				el("#guidance").textContent = "Verify the demo phrase or freeze.";
+			}
 			badge("#status", "Pending hold", "warn");
 			badge("#call", "On call", "good");
-			for (const id of ["#approve", "#request", "#question"])
+			for (const id of ["#approve", "#risk", "#question"])
 				el<HTMLButtonElement>(id).disabled = confirming;
 			started = undefined;
 		} else if (hold.packet) {
@@ -498,18 +488,23 @@ function start(scene: Scene | "hotline") {
 	};
 }
 function interrupt() {
-	if (!active) return;
+	if (!active || interrupted) return;
+	interrupted = true;
 	const at = performance.now();
 	silence();
 	el("#interruptTime").textContent = elapsed(at);
 	socket?.send(JSON.stringify({ type: "interrupt" }));
-	transcript.textContent =
-		"Listening. Ask about the merchant, billing history or payment limit.";
+	transcript.textContent = menu
+		? "Say one for card fraud, two for renewal or three for Agent Pay."
+		: confirming
+			? "Say the demo passphrase or freeze the payment."
+			: "Listening. Ask about the merchant, billing history or payment limit.";
 	log("Speech interrupted", "The caller took the floor.");
 }
 function prompt(text: string) {
 	if (!active || !text.trim()) return;
 	if (menu) input.blur();
+	stopMic();
 	started = performance.now();
 	silence();
 	notice.textContent = "";
@@ -553,8 +548,11 @@ function listen() {
 	};
 	const Speech = api.SpeechRecognition ?? api.webkitSpeechRecognition;
 	const unavailable = () => {
-		notice.textContent =
-			"On-device speech unavailable. Type a prompt or use Freeze.";
+		notice.textContent = menu
+			? "On-device speech unavailable. Select a scenario or type a number."
+			: confirming
+				? "On-device speech unavailable. Type the demo phrase or use Freeze."
+				: "On-device speech unavailable. Type a prompt or use Freeze.";
 	};
 	if (!Speech) return unavailable();
 	const mic = new Speech();
@@ -608,12 +606,13 @@ scenarios.forEach((button, i) => {
 });
 
 el("#reset").onclick = reset;
-el("#question").onclick = () => {
-	interrupt();
-	prompt(el("#question").textContent ?? "");
-};
+for (const id of ["#question", "#risk"]) {
+	el(id).onclick = () => {
+		if (wave?.classList.contains("speaking")) interrupt();
+		prompt(el(id).textContent ?? "");
+	};
+}
 el("#fraud").onclick = () => prompt("Stop it, that's fraud!");
-el("#request").onclick = () => prompt("approve");
 el("#keypad").onclick = () => prompt("1");
 el("#freeze").onclick = () => prompt("freeze");
 el("#approve").onclick = () => prompt("approve");

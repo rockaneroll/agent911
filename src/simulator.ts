@@ -7,10 +7,6 @@ import { createRelay } from "./relay.ts";
 export function simulator(menuTimeout = 30000) {
 	const phrase = "blue harbor";
 	const hotline = new Hotline(phrase, "local");
-	const sample = new Ledger(phrase);
-	const preview = encodeURIComponent(
-		JSON.stringify({ charge: sample.example("agent"), phrase }),
-	);
 	const assets = new Map([
 		[
 			"/",
@@ -18,8 +14,8 @@ export function simulator(menuTimeout = 30000) {
 				type: "text/html",
 				data: Buffer.from(
 					readFileSync("public/index.html", "utf8").replace(
-						"DEMO_PREVIEW",
-						preview,
+						"DEMO_PHRASE",
+						phrase,
 					),
 				),
 			},

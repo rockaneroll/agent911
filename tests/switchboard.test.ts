@@ -264,3 +264,89 @@ test("the verifier rejects a decision changed in transit", {
 	await page.getByText("Invalid signature", { exact: true }).waitFor();
 	await inspect(page);
 });
+
+for (const width of [390, 768, 1280]) {
+	test("neutral plate, hotline guide and single interruption at " + width, {
+		timeout: 30000,
+	}, async (t) => {
+		const server = simulator().listen(0, "127.0.0.1");
+		await once(server, "listening");
+		const addr = server.address();
+		assert.ok(addr && typeof addr === "object");
+		const browser = await chromium.launch();
+		t.after(async () => {
+			await browser.close();
+			server.close();
+		});
+		const page = await browser.newPage({ viewport: { width, height: 900 } });
+		page.setDefaultTimeout(4500);
+		const errors: string[] = [];
+		const frames: string[] = [];
+		page.on("pageerror", (e) => errors.push(e.message));
+		page.on("console", (m) => {
+			if (m.type() === "error") errors.push(m.text());
+		});
+		page.on("websocket", (ws) =>
+			ws.on("framesent", (f) =>
+				frames.push(JSON.parse(String(f.payload)).type),
+			),
+		);
+		await page.goto("http://127.0.0.1:" + addr.port);
+		await page.getByText("No activity yet").waitFor();
+		async function idle() {
+			const plate = await page.locator(".plate").innerText();
+			assert.match(plate, /no payment on hold/i);
+			assert.doesNotMatch(
+				plate,
+				/preview|\$|Voyager|Meridian|7092|Atlas|Nimbus/i,
+			);
+			assert.doesNotMatch(
+				await page.locator("body").innerText(),
+				/judge inbound spec|local unit|UTC|blue harbor/i,
+			);
+			assert.ok(await page.locator("#freeze").isDisabled());
+			await inspect(page);
+		}
+		await idle();
+		for (const name of ["Interrupt", "Approve"])
+			assert.equal(
+				await page.getByRole("button", { name, exact: true }).count(),
+				1,
+			);
+		await page.click("summary");
+		await inspect(page);
+		await page.locator("footer a[href='#hotline']").click();
+		await page.click("#hotline");
+		await page.getByText(/Say or press one/).waitFor();
+		await inspect(page);
+		await page.keyboard.press("3");
+		await page.getByText("Pending hold").waitFor();
+		await page.click("#interrupt");
+		await page.click("#question");
+		await page
+			.locator("#transcript")
+			.getByText(/Voyager/)
+			.waitFor();
+		assert.equal(frames.filter((f) => f === "interrupt").length, 1);
+		await page.click("#approve");
+		await page.getByText("Demo passphrase", { exact: true }).waitFor();
+		assert.match(await page.locator("#hint").innerText(), /demo.only/i);
+		assert.doesNotMatch(
+			await page.locator("#transcript").innerText(),
+			/blue harbor/i,
+		);
+		await inspect(page);
+		await page.keyboard.press("1");
+		await page.getByText("Revoked", { exact: true }).waitFor();
+		await page.click("#lookup");
+		await page.waitForSelector("#receiptDownload:visible");
+		await inspect(page);
+		await page.click("#reset");
+		await idle();
+		await page.routeWebSocket("**/relay**", (ws) => ws.close({ code: 1011 }));
+		await page.click("[data-scene=card]");
+		await page.getByText("Call unavailable", { exact: true }).first().waitFor();
+		await idle();
+		assert.deepEqual(errors, []);
+	});
+}
