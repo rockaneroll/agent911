@@ -1,6 +1,6 @@
 import type { VoiceBrain } from "./brain.ts";
 import { routeTurn, type Topic } from "./dialogue.ts";
-import { dollars } from "./scenarios.ts";
+import { alertLines, decisionLine } from "./scenarios.ts";
 import type { Ledger, Hold } from "./ledger.ts";
 
 export interface Target {
@@ -85,7 +85,9 @@ export function conversation(
 	}
 	function say(token: string, rest?: string) {
 		send(token, !rest);
-		if (rest) speech = setTimeout(() => send(rest, true), 180);
+		// Leave the second part cancellable while the relay queues the opening.
+		if (rest)
+			speech = setTimeout(() => send(rest, true), menu && !target ? 220 : 320);
 	}
 	let stopped = false;
 	async function stop() {
@@ -129,10 +131,11 @@ export function conversation(
 			session: { dtmfDetection: true, interruptible: "any" },
 		});
 		state();
-		reminder = `Holding ${dollars(charge.cents)} at ${charge.merchant}.`;
+		const { hold, risk } = alertLines(charge);
+		reminder = hold + " " + risk;
 		say(
-			reminder + " ",
-			`${charge.mandate ? charge.mandate.agent + " exceeded its " + dollars(charge.mandate.limit) + " limit." : charge.history} Say freeze or press 1 to block, or say approve to verify.`,
+			"Hi, this is Agent911, your automated security assistant. " + hold + " ",
+			risk + " You can say freeze, or press 1.",
 		);
 	}
 	function choices() {
@@ -206,9 +209,7 @@ export function conversation(
 		function verify() {
 			ledger.record(id, "Caller: request approval");
 			confirming = true;
-			say(
-				"To approve this payment, say your passphrase. You can still say freeze.",
-			);
+			say("Please say your passphrase to approve. You can still say freeze.");
 		}
 		if (kind === "keep_held" && !confirming) {
 			say("The payment is still on hold.");
@@ -235,7 +236,7 @@ export function conversation(
 			ledger.record(id, "Caller: passphrase withheld");
 			await ledger.approve(id, text, crypto.randomUUID());
 			if (ledger.get(id).settlement === "HELD")
-				say("Passphrase did not match. One attempt left.");
+				say("That didn't match. One attempt left.");
 		} else {
 			ledger.record(id, "Caller: context request");
 			const answer = brain.plan(utterance, current.charge, previous, {
@@ -245,12 +246,7 @@ export function conversation(
 			previous = answer.topic;
 			reminder = answer.fallback;
 			if (kind === "local_answer") {
-				say(
-					answer.fallback +
-						(confirming
-							? " You can ask more, verify your passphrase, or say freeze."
-							: ""),
-				);
+				say(answer.fallback);
 			} else {
 				const controller = new AbortController();
 				speaking = controller;
@@ -268,7 +264,7 @@ export function conversation(
 				?.map((group) => group.split("").join(" "))
 				.join(", ");
 			say(
-				result.packet.data.summary +
+				decisionLine(result.packet.data) +
 					(code ? " Your private receipt code is " + code + "." : ""),
 			);
 		}
