@@ -15,6 +15,7 @@ const read = (file: string) => readFileSync(file, "utf8");
 const write = (name: string, value: string) =>
 	writeFileSync(site + name, value);
 for (const name of [
+	"cues",
 	"dialogue",
 	"conversation",
 	"scenarios",

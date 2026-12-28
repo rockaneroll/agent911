@@ -45,6 +45,7 @@ export function conversation(
 	let menu: Menu | undefined;
 	let confirming = false;
 	let previous: Topic | undefined;
+	let reminder = "";
 	const history: string[] = [];
 	let speaking: AbortController | undefined;
 	let speech: NodeJS.Timeout | undefined;
@@ -128,8 +129,9 @@ export function conversation(
 			session: { dtmfDetection: true, interruptible: "any" },
 		});
 		state();
+		reminder = `Holding ${dollars(charge.cents)} at ${charge.merchant}.`;
 		say(
-			`Holding ${dollars(charge.cents)} at ${charge.merchant}. `,
+			reminder + " ",
 			`${charge.mandate ? charge.mandate.agent + " exceeded its " + dollars(charge.mandate.limit) + " limit." : charge.history} Say freeze or press 1 to block, or say approve to verify.`,
 		);
 	}
@@ -187,13 +189,14 @@ export function conversation(
 			(frame.last !== true || typeof frame.voicePrompt !== "string")
 		)
 			return stop();
-		cancel();
 		const utterance =
 			frame.type === "dtmf" ? "freeze" : (frame.voicePrompt ?? "").trim();
 		const text = utterance.toLowerCase().replace(/[.!?]+$/, "");
 		const route = routeTurn(utterance, confirming);
+		if (route === "acknowledge") return state();
+		cancel();
 		const kind =
-			confirming && route !== "freeze_now" && ledger.matchesPassphrase(text)
+			confirming && route === "local_answer" && ledger.matchesPassphrase(text)
 				? "passphrase"
 				: route;
 		function freeze() {
@@ -207,9 +210,17 @@ export function conversation(
 				"To approve this payment, say your passphrase. You can still say freeze.",
 			);
 		}
-		if (kind === "freeze_now") {
+		if (kind === "keep_held" && !confirming) {
+			say("The payment is still on hold.");
+		} else if (kind === "resume") {
+			say(reminder);
+		} else if (kind === "freeze_now") {
 			await freeze();
-		} else if (kind === "pause" || kind === "withdraw_paused") {
+		} else if (
+			kind === "pause" ||
+			kind === "keep_held" ||
+			kind === "withdraw_paused"
+		) {
 			if (kind === "withdraw_paused") confirming = false;
 			ledger.record(id, "Caller: interrupted");
 			if (simulation) emit({ type: "paused" });
@@ -232,6 +243,7 @@ export function conversation(
 				sensitive: (value) => ledger.containsPassphrase(value),
 			});
 			previous = answer.topic;
+			reminder = answer.fallback;
 			if (kind === "local_answer") {
 				say(
 					answer.fallback +
