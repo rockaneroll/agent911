@@ -1,11 +1,7 @@
 import type { Charge } from "./ledger.ts";
 import { dollars } from "./scenarios.ts";
-export const clean = (text: string) =>
-	text
-		.toLowerCase()
-		.replace(/[’']/g, "")
-		.replace(/[^a-z0-9]+/g, " ")
-		.trim();
+import { clean, cue, request } from "./cues.ts";
+export { clean } from "./cues.ts";
 
 const playback =
 	/\b(?:stop|pause|cancel|mute|quit) (?:the |your |this |that )?(?:talking|speaking|reading|for (?:a |one )?(?:second|moment|minute|now)|and listen|and wait|explaining|saying|voice|sound|noise|audio|playback|speech|warning|alert|explanation|narration|readout|message|announcement|recording)\b/;
@@ -23,7 +19,15 @@ function withdrawOnly(words: string) {
 	);
 }
 
+// Only unquoted instructions can trigger an action. Keep contractions intact.
+function unquoted(text: string) {
+	return text.replace(
+		/"[^"]*(?:"|$)|“[^”]*(?:”|$)|‘[^’]*(?:’|$)|(?<!\w)'[^']*(?:'|$)/g,
+		(quote) => (/[.!?]["”’']$/.test(quote) ? ". " : " "),
+	);
+}
 export function intent(text: string) {
+	text = unquoted(text);
 	const words = clean(text);
 	if (
 		/^(?:please |i want to |i )?approve(?: (?:this|it|this charge|this payment|payment))?(?: please)?$/.test(
@@ -147,10 +151,20 @@ const unfamiliar =
 
 // Keep playback controls and every verification turn on the local path.
 export function routeTurn(text: string, confirming: boolean) {
+	const control = cue(text);
+	if (control) return control;
+	const plain = unquoted(text);
+	const quoted = plain !== text;
+	text = request(plain);
 	const words = clean(text);
 	const action = intent(text);
 	if (action !== "answer_context") return action;
 	if (withdrawOnly(words)) return "withdraw";
+	if (
+		quoted ||
+		/^(?:let me think|i(?:m| am) (?:still )?thinking)\b/.test(words)
+	)
+		return "pause";
 	if (playback.test(words) && withdrawal.test(words)) return "withdraw_paused";
 	const asks =
 		directQuestion.test(words) ||
@@ -159,13 +173,7 @@ export function routeTurn(text: string, confirming: boolean) {
 		);
 	if (playback.test(words) || stopInquiry.test(words))
 		return asks ? "local_answer" : "pause";
-	if (
-		!words ||
-		/^(?:please )?(?:pause|wait|hold on|one moment|give me a second|be quiet|quiet|shush)(?: please)?$/.test(
-			words,
-		)
-	)
-		return "pause";
+	if (!words) return "pause";
 	if (confirming) {
 		if (
 			asks ||

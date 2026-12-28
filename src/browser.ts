@@ -1,3 +1,4 @@
+import { cue } from "./cues.ts";
 import { connect, readReceipt } from "./transport.ts";
 import { verify } from "./signature.ts";
 import type { Charge, Hold, Scene } from "./ledger.ts";
@@ -533,7 +534,7 @@ function prompt(text: string) {
 	if (menu) input.blur();
 	stopMic();
 	started = performance.now();
-	silence();
+	if (cue(text) !== "acknowledge") silence();
 	notice.textContent = "";
 	input.value = "";
 	socket?.send(
