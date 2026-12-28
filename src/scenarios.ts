@@ -1,4 +1,4 @@
-import type { Charge, Scene } from "./ledger.ts";
+import type { Charge, Scene, Packet } from "./ledger.ts";
 import type { Input } from "./conversation.ts";
 export function choose(frame: Input): Scene | undefined {
 	const words =
@@ -72,4 +72,33 @@ export function describe(c: Charge, approved: boolean) {
 			? `Card ending ${c.card} blocked`
 			: "Renewal cancellation recorded";
 	return `${c.merchant} · ${dollars(c.cents)}. ${approved ? "Voice-Signed Mandate issued." : effect + ". Merchant blocked. Pending settlement rolled back."}`;
+}
+
+// Keep spoken numbers compact while retaining every cent in a fractional amount.
+export function amount(cents: number) {
+	return dollars(cents).replace(/\.00$/, "");
+}
+export function alertLines(c: Charge) {
+	const price = amount(c.cents);
+	const article = /^\$(?:8(?:\d\d)?|11|18)(?:[,.]|$)/.test(price) ? "an" : "a";
+	const hold = `I've put ${article} ${price} payment to ${c.merchant} on hold.`;
+	const risk = c.mandate
+		? `${c.mandate.agent} tried to book a flight. Its limit is ${amount(c.mandate.limit)}.`
+		: c.afterTrial
+			? "Your free trial is over. This is the annual renewal."
+			: c.unusual
+				? "It's a new merchant, and this is more than you usually spend."
+				: c.history;
+	return { hold, risk };
+}
+export function decisionLine({ action, charge: c }: Packet["data"]) {
+	if (action === "APPROVED_VOICE_MANDATE")
+		return `You've approved the ${amount(c.cents)} payment to ${c.merchant}.`;
+	if (action === "EXPIRED_FAIL_CLOSED")
+		return "I couldn't verify this payment. It's blocked.";
+	if (c.mandate)
+		return `It's blocked. I've revoked ${c.mandate.agent}'s authorization. The payment won't go through.`;
+	return c.card
+		? "I've blocked the card and the merchant. This payment won't go through."
+		: "I've blocked the renewal and recorded the cancellation.";
 }

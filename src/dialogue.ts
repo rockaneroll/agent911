@@ -1,5 +1,5 @@
 import type { Charge } from "./ledger.ts";
-import { dollars } from "./scenarios.ts";
+import { amount as dollars } from "./scenarios.ts";
 import { clean, cue, request } from "./cues.ts";
 export { clean } from "./cues.ts";
 
@@ -204,14 +204,47 @@ export function localAnswer(text: string, c: Charge, previous?: Topic) {
 			previous ?? "merchant",
 			previous === "risk" ? "amount" : "risk",
 		);
+	const m = c.mandate;
+	// Keep protocol details available to the ledger and explicit mandate questions.
+	const technical = /\b(?:mandate|ap2|x402|identifier|id)\b/.test(words);
+	const spoken = { ...context };
+	let direct = directQuestion.test(words) || unfamiliar.test(words);
+	if (m && !technical) {
+		spoken.mandate = `${m.agent}. Its limit is ${dollars(m.limit)}.`;
+		const compare = /\bhow (?:far|much)\b.*\bover\b/.test(words);
+		const cap =
+			/\bhow much (?:is|was) (?:(?:my|the|its|that) )?(?:limit|spending cap|budget|ceiling)\b/.test(
+				words,
+			);
+		const other = selected.some(
+			(k) => k !== "mandate" && k !== "amount" && k !== "risk",
+		);
+		if (
+			!other &&
+			(compare || cap) &&
+			!/\b(?:and|also|why|total|amount|payment|charge)\b/.test(words)
+		) {
+			selected.length = 0;
+			selected.push(compare ? "risk" : "mandate");
+			direct = true;
+			if (compare) {
+				const difference = c.cents - m.limit;
+				spoken.risk =
+					difference > 0
+						? `That's ${dollars(difference)} over the limit.`
+						: "It's within the limit.";
+			}
+		}
+	}
 	const topic = selected[0];
-	const fallback = selected.map((k) => context[k]).join(" ");
+	const fallback = selected.map((k) => spoken[k]).join(" ");
+
 	return {
 		words,
 		context,
 		selected,
 		topic,
 		fallback,
-		direct: directQuestion.test(words) || unfamiliar.test(words),
+		direct,
 	};
 }
