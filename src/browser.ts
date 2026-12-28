@@ -1,3 +1,4 @@
+import { playback } from "./playback.ts";
 import { cue } from "./cues.ts";
 import { connect, readReceipt } from "./transport.ts";
 import { verify } from "./signature.ts";
@@ -302,35 +303,60 @@ function flat() {
 	wave?.classList.remove("speaking");
 	el("#speaking").textContent = active ? "Listening" : "";
 }
-function silence() {
-	clearTimeout(ticker);
-	flat();
-	window.speechSynthesis?.cancel();
-}
-function speak(token: string) {
-	interrupted = false;
+function speaking() {
 	el("#speaking").textContent = "Speaking";
 	wave?.classList.add("speaking");
+}
+const bars = Array.from(wave?.querySelectorAll("rect") ?? []);
+const restHeights = bars.map((bar) => Number(bar.getAttribute("height")));
+function meter(values?: Uint8Array) {
+	if (!values && !wave?.classList.contains("measured")) return;
+	wave?.classList.toggle("measured", !!values);
+	bars.forEach((bar, i) => {
+		let height = restHeights[i];
+		if (values) {
+			let peak = 0;
+			for (let j = i * 8; j < i * 8 + 8; j++)
+				peak = Math.max(peak, Math.abs(values[j] - 128));
+			height = Math.min(75, 2 + peak * 1.6);
+		}
+		bar.setAttribute("height", String(height));
+		bar.setAttribute("y", String(41 - height / 2));
+	});
+}
+const player = playback(
+	(on) => (on ? speaking() : flat()),
+	(msg) => {
+		notice.textContent = msg;
+	},
+	meter,
+);
+const sample = document.querySelector<HTMLButtonElement>("#audition");
+let pending = false;
+function silence() {
 	clearTimeout(ticker);
-	ticker = window.setTimeout(flat, Math.min(12000, token.length * 55));
-	if (!spoken) return;
-	const voice = window.speechSynthesis
-		?.getVoices()
-		.find((v) => v.localService && v.lang.startsWith("en"));
-	if (!voice) {
-		notice.textContent =
-			"No local English voice found. Follow the transcript instead.";
+	pending = false;
+	player.stop();
+}
+function speak(text: string, last = true) {
+	interrupted = false;
+	clearTimeout(ticker);
+	pending = !last;
+	if (spoken) {
+		if (last) player.play(text);
 		return;
 	}
-	const speech = new SpeechSynthesisUtterance(token);
-	speech.voice = voice;
-	window.speechSynthesis.speak(speech);
+	// Text-only rehearsals have no audio stream. Indicate caption activity separately.
+	speaking();
+	el("#speaking").textContent = "Text";
+	ticker = window.setTimeout(flat, Math.min(12000, text.length * 55));
 }
 function stopMic() {
 	const previous = recognition;
 	recognition = undefined;
 	previous?.abort();
 	el("#listen").classList.remove("listening");
+	if (notice.textContent?.startsWith("Listening")) notice.textContent = "";
 }
 function reset() {
 	receiptKeys.clear();
@@ -341,6 +367,7 @@ function reset() {
 	socket = undefined;
 	old?.close();
 	silence();
+	if (sample) sample.hidden = false;
 	stopMic();
 	controls(false);
 	resetTiming();
@@ -367,6 +394,7 @@ function reset() {
 function start(scene: Scene | "hotline") {
 	if (active || hotline.disabled) return;
 	socket?.close();
+	if (sample) sample.hidden = true;
 	confirming = false;
 	menu = false;
 	showReceipt();
@@ -454,7 +482,7 @@ function start(scene: Scene | "hotline") {
 			transcript.textContent =
 				(append ? transcript.textContent : "") + message.token;
 			append = !message.last;
-			speak(message.token);
+			speak(transcript.textContent, message.last);
 		}
 		if (message.type !== "state") return;
 		const hold: Hold = message.hold;
@@ -499,7 +527,7 @@ function start(scene: Scene | "hotline") {
 			showReceipt(message.receipt);
 			controls(false);
 			stopMic();
-			flat();
+			if (!spoken || !wave?.classList.contains("speaking")) flat();
 			if (hold.status === "REVOKED_CIRCUIT_BREAKER" && started !== undefined)
 				el("#latency").textContent = elapsed(started);
 			const approved = hold.settlement === "RELEASED";
@@ -516,6 +544,7 @@ function start(scene: Scene | "hotline") {
 	}
 }
 function interrupt() {
+	stopMic();
 	if (!active || interrupted) return;
 	interrupted = true;
 	const at = performance.now();
@@ -595,7 +624,9 @@ function listen() {
 		if (recognition === mic) prompt(e.results[0][0].transcript);
 	};
 	mic.onerror = () => {
-		if (recognition === mic) unavailable();
+		if (recognition !== mic) return;
+		stopMic();
+		unavailable();
 	};
 	mic.onend = () => {
 		if (recognition === mic) {
@@ -618,9 +649,12 @@ audio.onclick = () => {
 	audio
 		.querySelector("use")
 		?.setAttribute("href", spoken ? "#sound" : "#muted");
+	const waiting = pending;
 	silence();
+	pending = waiting;
 	notice.textContent = "";
-	if (spoken) speak(transcript.textContent ?? "");
+	if (spoken && active && !pending && !interrupted)
+		speak(transcript.textContent ?? "");
 };
 hotline.onclick = () => start("hotline");
 hangup.onclick = () => {

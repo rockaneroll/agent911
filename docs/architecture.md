@@ -40,6 +40,8 @@ flowchart TD
 
 ## Speech and authority
 
+The public simulator plays a captioned recording only for a preview or an exact match to the fictional booking alert. For other turns it selects a local English voice or leaves the text visible. The waveform samples the recording during playback. Device speech uses start and end events, and muted turns show text activity. Interrupting cancels playback and invalidates queued sentences. Previewing never opens a hold.
+
 [The orchestrator](../src/conversation.ts) streams interruptible text and handles a caller interruption by cancelling the queued greeting and aborting active generation through an `AbortController`. Interim recognition cannot authorize a charge. The [dialogue module](../src/dialogue.ts) classifies each completed turn locally.
 
 | Intent | Result |

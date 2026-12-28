@@ -6,6 +6,8 @@ A stolen card, a forgotten trial or a hijacked shopping agent can move money bef
 
 ## Try a hold in your browser
 
+Select **Preview voice** to hear the booking alert with synchronized captions before starting a case. For an interactive call, turn on sound before selecting **Agent Pay**. The opening uses the same recording. Other lines use an installed English voice when available.
+
 Choose **Agent Pay**, interrupt with “Which agent?” and press **1** to freeze the $850 booking. Verify the signature in the audit log. To try approval, choose **Stealth renewal**, select **Approve** and enter the public practice phrase `blue harbor` in a separate turn.
 
 The public simulator signs fictional decisions in your tab. It uses no phone line or payment service. Reset or reload clears its receipts. Use a current browser with Ed25519 support, or try the guided walkthrough. Select **Download for offline use** in the simulator to save the walkthrough as a single file.
@@ -49,7 +51,7 @@ Use `npm run dry-run` to check the live listener with temporary local fixtures, 
 | 02 · Stealth renewal · $199 | “What is my billing history?” | Record the Nimbus Studio cancellation and block the merchant |
 | 03 · Agent Pay · $850 | “How far over the limit?” | Revoke Voyager's $250 mandate and roll back the held booking |
 
-Try “Stop talking” to pause the voice while leaving the charge on hold. An explicit “Freeze the payment” or **1** still blocks the payment immediately.
+Try “Stop talking” or “Let me think” to pause and “Go on” to hear the last explanation again. During approval, “Okay” and pauses leave the attempt count unchanged. An explicit “Freeze the payment” or **1** still blocks the payment immediately.
 
 For the approval path, start another scenario and choose **Approve**. Ask “Who charged me?” and “What is my billing history?” without spending either attempt. Then submit the simulator phrase `blue harbor` separately. Two failed attempts freeze the payment. Each new scenario has an independent ledger. Reset or reload clears the tab's audit log.
 
