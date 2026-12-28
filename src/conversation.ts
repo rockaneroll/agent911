@@ -94,9 +94,8 @@ export function conversation(
 		if (stopped) return;
 		stopped = true;
 		menu?.close();
-		speaking?.abort();
+		cancel();
 		clearTimeout(timeout);
-		clearTimeout(speech);
 		if (target) {
 			const { ledger, id } = target;
 			target = undefined;

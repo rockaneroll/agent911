@@ -14,3 +14,10 @@
  #tour,#portable{font-size:.775rem}
 }
 .site-info nav{display:flex;gap:8px 20px;flex-wrap:wrap}
+#audition{background:transparent;box-shadow:none;border:1px solid #82877f;color:#165139;padding:7px 12px;gap:7px;font-size:.86rem;line-height:1.25}
+#audition[aria-pressed=true],#audition:hover{background:#d5e8dc;border-color:#165139}
+#audition svg{width:16px;height:16px}
+#audition[hidden]{display:none}
+.tour-links{row-gap:6px}
+#wave.measured rect{animation:none;transform:none}
+@media(max-width:760px){#audition{padding:8px;font-size:.78rem}.tour-links{column-gap:12px}}

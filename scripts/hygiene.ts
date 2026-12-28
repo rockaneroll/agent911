@@ -7,7 +7,15 @@ const prohibited =
 const privateText =
 	/[\p{Script=Han}]|\/(?:Use[r]s|ho[m]e)\/|[A-Z]:\\Users\\|(?:gh[pousr]_|github_pat_)[\w]{20,}|(?:sk-|AKIA)[\w-]{16,}|BEGIN (?:\w+ )?PRIVATE KE[Y]|(?:token|secret|password)\s*[:=]\s*['"][\w+/=-]{20,}|\b(?:co-authored-b[y]|generated b[y]|copilo[t]|code[x]|chatgp[t]|claud[e]|open[a]i)\b|\[bo[t]\]/iu;
 
-export function violation(path: string, content: string) {
+export function violation(path: string, content: string | Buffer) {
+	// One reviewed recording. Check the original bytes in both the worktree and history.
+	if (Buffer.isBuffer(content))
+		return (
+			path !== "public/booking.mp3" ||
+			createHash("sha256").update(content).digest("hex") !==
+				"ee56bc91a63528ad5d6facfa9ff30af2a1d5bed1fce312f693415c4b41e0ab18"
+		);
+	if (path === "public/booking.mp3" && content) return true;
 	// Apache section 4(d) contains words also used in attribution footers.
 	if (path === "LICENSE" && content)
 		return (
@@ -34,7 +42,7 @@ function git(...args: string[]) {
 		maxBuffer: 16 * 1024 * 1024,
 	});
 }
-function check(path: string, getText: () => string) {
+function check(path: string, getText: () => string | Buffer) {
 	if (violation(path, "") || violation(path, getText()))
 		throw Error("Remove restricted file or text from " + path);
 }
@@ -55,7 +63,9 @@ if (import.meta.main) {
 		.filter(Boolean)) {
 		check(file, () => {
 			if (!lstatSync(file).isFile()) throw Error("Expected a regular file");
-			return readFileSync(file, "utf8");
+			return file === "public/booking.mp3"
+				? readFileSync(file)
+				: readFileSync(file, "utf8");
 		});
 	}
 	check("commit metadata", () => git("log", "--all", "--format=%an %ae %B"));
@@ -72,7 +82,12 @@ if (import.meta.main) {
 			const { meta, file } = readEntry(entry);
 			if (!/^100\d+ blob /.test(meta))
 				throw Error("Unexpected repository entry");
-			check(file, () => git("cat-file", "blob", meta.split(" ")[2]));
+			const oid = meta.split(" ")[2];
+			check(file, () =>
+				file === "public/booking.mp3"
+					? execFileSync("git", ["cat-file", "blob", oid])
+					: git("cat-file", "blob", oid),
+			);
 		}
 	}
 }
